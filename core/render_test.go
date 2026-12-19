@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
 // Every page renders in every language, with data in every branch. A template
@@ -37,15 +38,24 @@ func TestEveryPageRenders(t *testing.T) {
 				Checks:    []module.Check{{Name: checkBotSignal, OK: false, Detail: "link_in_reason"}, {Name: checkReason, OK: true}},
 				Reviews:   []reviewView{{Acct: "a", Role: "Sábios", Verdict: verdictApprove, Counts: true}, {Acct: "b", Verdict: verdictReject}, {Acct: "c", Verdict: verdictInfo}},
 				CanReview: true, CanDecide: true, CanDeescalate: true, WouldApprove: true, SendsWelcome: true,
-				Origin: &originView{IP: "203.0.113.9", Place: "<b>x</b>", ASN: "AS1", Network: "N", Route: "203.0.113.0/24", Hostname: "h", Timezone: "z", InfoURL: "https://ip.example/?ip=203.0.113.9", InfoHost: "ip.example", Instance: "<b>x</b>",
+				Origin: &lookup.Origin{IP: "203.0.113.9", Place: "<b>x</b>", ASN: "AS1", Network: "N", Route: "203.0.113.0/24", Hostname: "h", Timezone: "z", InfoURL: "https://ip.example/?ip=203.0.113.9", InfoHost: "ip.example", Instance: "<b>x</b>",
 					SameIP: map[string]int{"suspended": 1, "active": 2}, SameIPSeen: true, SameIPMore: true, SameIPURL: "https://i.example/admin/accounts?ip=203.0.113.9", InfoDown: true},
-				Breaches: []breachView{{Provider: providerHIBP, Count: 14, Names: []string{"<b>x</b>", "B"}, Oldest: "2012", Newest: "2024"}, {Provider: providerXON, Down: true}, {Provider: providerXON}, {Provider: providerHIBP, Off: true}},
-				Reputation: []repView{{Provider: providerSFS, IP: &repHit{Listed: true, Reports: 84, Score: 95, Last: "2026-11-20"}, Email: &repHit{}, Tor: true},
-					{Provider: providerAbuse, IP: &repHit{Listed: true, Reports: 1, Reporters: 1, Score: 12, Last: "2026-11-01"}, Usage: "<b>x</b>"},
-					{Provider: providerCT, IP: &repHit{Listed: true, Reports: 4, Score: 40}, Email: &repHit{Disposable: true}, Network: "hosting", Tor: true},
-					{Provider: providerSFS, Down: true}, {Provider: providerAbuse, Off: true}}},
-			{Service: "s", ID: "1", Pending: true, Origin: &originView{IP: "203.0.113.9", SameIPDown: true}},
-			{Service: "s", ID: "1", Pending: true, Origin: &originView{IP: "203.0.113.9", SameIPSeen: true}},
+				Breaches: []lookup.Breach{{Provider: lookup.HIBP, Count: 14, Names: []string{"<b>x</b>", "B"}, Oldest: "2012", Newest: "2024"}, {Provider: lookup.XON, Down: true}, {Provider: lookup.XON}, {Provider: lookup.HIBP, Off: true}},
+				Reputation: []lookup.Rep{{Provider: lookup.SFS, IP: &lookup.Hit{Listed: true, Reports: 84, Score: 95, Last: "2026-11-20"}, Email: &lookup.Hit{}, Tor: true},
+					{Provider: lookup.AbuseIPDB, IP: &lookup.Hit{Listed: true, Reports: 1, Reporters: 1, Score: 12, Last: "2026-11-01"}, Usage: "<b>x</b>"},
+					{Provider: lookup.CleanTalk, IP: &lookup.Hit{Listed: true, Reports: 4, Score: 40}, Email: &lookup.Hit{Disposable: true}, Network: "hosting", Tor: true},
+					{Provider: lookup.SFS, Down: true}, {Provider: lookup.AbuseIPDB, Off: true}}},
+			{Service: "s", ID: "1", Pending: true, Origin: &lookup.Origin{IP: "203.0.113.9", SameIPDown: true}},
+			{Service: "s", ID: "1", Pending: true, Domain: &lookup.Domain{Provider: lookup.IPTools, Domain: "mail.<b>x</b>", Registrable: "<b>x</b>", Created: "2026-12-01", AgeDays: 18,
+				Registrar: "<b>x</b>", RegistrarCountry: "US", RegistrantCountry: "BR", Status: []string{"ok"}, AbuseEmail: "a@x", AbusePhone: "+1", AbuseName: "<b>x</b>",
+				IP: "203.0.113.7", Country: "BR", Network: "<b>x</b>", InfoURL: "https://ip.example/?ip=203.0.113.7", InfoHost: "ip.example", Site: lookup.SiteActive, Title: "<b>x</b>", Stale: true}},
+			{Service: "s", ID: "1", Pending: true, Domain: &lookup.Domain{Domain: "d", Site: lookup.SiteParked}},
+			{Service: "s", ID: "1", Pending: true, Domain: &lookup.Domain{Domain: "d", Site: lookup.SiteRedirect, SiteStatus: 301, Unknown: true}},
+			{Service: "s", ID: "1", Pending: true, Domain: &lookup.Domain{Domain: "d", Site: lookup.SiteNone}},
+			{Service: "s", ID: "1", Pending: true, Domain: &lookup.Domain{Domain: "d", Unregistered: true}},
+			{Service: "s", ID: "1", Pending: true, Domain: &lookup.Domain{Domain: "d", Down: true, InfoHost: "ip.example"}},
+			{Service: "s", ID: "1", Pending: true, Domain: &lookup.Domain{Domain: "gmail.com", Common: true}},
+			{Service: "s", ID: "1", Pending: true, Origin: &lookup.Origin{IP: "203.0.113.9", SameIPSeen: true}},
 			{Service: "s", ID: "1", Pending: true, CanReview: true, SilentReject: true},
 			{Service: "s", ID: "1", Decision: "approved", DecidedBy: "ana"},
 			{Service: "s", ID: "1"},

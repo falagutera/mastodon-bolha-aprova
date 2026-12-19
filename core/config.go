@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
 // Config is the YAML file plus secrets from the environment.
@@ -26,7 +27,7 @@ type Config struct {
 	Services map[string]*ServiceConfig `yaml:"services"`
 	Profiles map[string]*Profile       `yaml:"profiles"`
 	Checks   ChecksConfig              `yaml:"checks"`
-	Lookups  LookupsConfig             `yaml:"lookups"`
+	Lookups  lookup.Config             `yaml:"lookups"`
 	// AutoRejectOnBounce rejects a request on its own when the question e-mail
 	// bounces (undeliverable). Off by default: a bounce only flags the request.
 	// Never applies to auth: moderator services (no system token to act with).
@@ -252,7 +253,8 @@ func (c *Config) validate(getenv func(string) string) error {
 	if c.SMTPTLS != "starttls" && c.SMTPTLS != "tls" {
 		return errors.New("APROVA_SMTP_TLS must be starttls or tls")
 	}
-	if err := c.Lookups.validate(getenv); err != nil {
+	c.Lookups.HIBPKey, c.Lookups.AbuseIPDBKey, c.Lookups.CleanTalkKey = getenv("APROVA_HIBP_KEY"), getenv("APROVA_ABUSEIPDB_KEY"), getenv("APROVA_CLEANTALK_KEY")
+	if err := c.Lookups.Validate(); err != nil {
 		return err
 	}
 	if c.TeamChat != "" {

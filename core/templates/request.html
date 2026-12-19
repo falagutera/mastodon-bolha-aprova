@@ -47,6 +47,21 @@
 {{end}}{{end}}{{end}}</ul>
 <p class="note small">{{.T.reputation_help}}</p>
 </section>{{end}}
+{{with $r.Domain}}<section class="box lookup domain">
+<h3>{{$.T.domain}} <span class="mono note">{{.Domain}}</span></h3>
+{{if .Common}}<p class="note">{{$.T.domain_common}}</p>{{else}}
+<dl class="facts">
+  <dt>{{$.T.domain_registration}}</dt><dd>{{if .Down}}<span class="note">{{$.T.breaches_down}}</span>{{else if .Unregistered}}<strong class="rep-bad">{{$.T.domain_unregistered}}</strong>{{else if .Unknown}}<span class="note">{{$.T.domain_unknown}}</span>{{else if .Created}}{{.Created}}{{if .AgeDays}} · <span class="counts">{{.AgeDays}} {{$.T.domain_age_days}}</span>{{end}}{{else}}<span class="note">—</span>{{end}}{{if and .Registrable (ne .Registrable .Domain)}} <span class="note">({{$.T.domain_registrable}} <span class="mono">{{.Registrable}}</span>)</span>{{end}}{{if .Stale}} <span class="note">· {{$.T.domain_stale}}</span>{{end}}</dd>
+  {{if .Registrar}}<dt>{{$.T.domain_registrar}}</dt><dd>{{.Registrar}}{{if .RegistrarCountry}}, {{.RegistrarCountry}}{{end}}</dd>{{end}}
+  {{if .RegistrantCountry}}<dt>{{$.T.domain_registrant_country}}</dt><dd>{{.RegistrantCountry}}</dd>{{end}}
+  {{if .Status}}<dt>{{$.T.domain_status}}</dt><dd class="small">{{range $i, $s := .Status}}{{if $i}}, {{end}}{{$s}}{{end}}</dd>{{end}}
+  {{if or .AbuseEmail .AbusePhone}}<dt>{{$.T.domain_abuse}}</dt><dd>{{if .AbuseEmail}}<span class="mono">{{.AbuseEmail}}</span>{{end}}{{if .AbusePhone}}{{if .AbuseEmail}} · {{end}}<span class="mono">{{.AbusePhone}}</span>{{end}}{{if .AbuseName}} ({{.AbuseName}}){{end}}</dd>{{end}}
+  {{if not (or .Down .Unregistered)}}<dt>{{$.T.domain_hosting}}</dt><dd>{{if .IP}}<span class="mono">{{.IP}}</span>{{if .Country}}, {{.Country}}{{end}}{{if .Network}} · {{.Network}}{{end}}{{if .InfoURL}} · <a href="{{.InfoURL}}" rel="noopener noreferrer" target="_blank">{{$.T.origin_info_open}} ↗</a>{{end}}{{else}}<span class="note">—</span>{{end}}</dd>
+  <dt>{{$.T.domain_site}}</dt><dd>{{if eq .Site "parked"}}<strong class="rep-bad">{{$.T.domain_site_parked}}</strong>{{else if eq .Site "redirect"}}{{$.T.domain_site_redirect}} <span class="mono">{{.SiteStatus}}</span>{{else if eq .Site "active"}}{{$.T.domain_site_active}}{{if .Title}}: <strong>“{{.Title}}”</strong>{{end}}{{else if eq .Site "none"}}{{$.T.domain_site_none}}{{else}}<span class="note">{{$.T.breaches_down}}</span>{{end}}</dd>{{end}}
+</dl>
+<p class="sources note small">{{$.T.sources}}{{if .InfoHost}} {{if .Down}}<span class="src src-down" title="{{$.T.src_down}}">⚠ {{.InfoHost}}</span>{{else}}<span class="src src-ok" title="{{$.T.src_ok}}">✓ {{.InfoHost}}</span>{{end}}{{end}}</p>
+{{end}}<p class="note small">{{$.T.domain_help}}</p>
+</section>{{end}}
 {{else}}
 <p class="flash">{{.T.decided}}: {{if $r.Decision}}{{t .T (printf "decision_%s" $r.Decision)}}{{else}}{{.T.decision_gone}}{{end}}{{if $r.DecidedBy}} · @{{$r.DecidedBy}}{{end}}</p>
 {{end}}

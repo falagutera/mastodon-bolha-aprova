@@ -19,6 +19,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/bolha/aprova/internal/relnotes"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
 //go:embed templates/*.html
@@ -50,7 +51,7 @@ type Server struct {
 	tokenBox *box
 	stateBox *box
 	checks   *checker
-	lookups  *lookups
+	lookups  *lookup.Client
 	mailer   Mailer
 	inbox    Inbox
 	bounce   Inbox // the sender mailbox, read for delivery-status notifications
@@ -98,18 +99,16 @@ func New(ctx context.Context, cfg *Config, opt Options) (*Server, error) {
 	if opt.MX != nil {
 		s.checks.lookupMX = opt.MX
 	}
-	s.lookups = newLookups(cfg.Lookups, client, Version)
+	s.lookups = lookup.New(cfg.Lookups, client, "aprova/"+Version+" (+https://gitlab.gutocarvalho.net/open/bolha/aprova)")
 	if opt.HIBPURL != "" {
-		s.lookups.hibpURL = opt.HIBPURL
+		s.lookups.HIBPURL = opt.HIBPURL
 	}
 	if opt.XONURL != "" {
-		s.lookups.xonURL = opt.XONURL
+		s.lookups.XONURL = opt.XONURL
 	}
-	if cfg.Lookups.hibpKey == "" && cfg.Lookups.hibpWanted {
-		log.Printf("lookups: hibp is listed but APROVA_HIBP_KEY is empty; asking the others only")
-	}
-	for _, p := range cfg.Lookups.repOff {
-		log.Printf("lookups: %s is listed but %s is empty; asking the others only", p, reputationKeyEnv[p])
+	keyEnv := map[string]string{lookup.HIBP: "APROVA_HIBP_KEY", lookup.AbuseIPDB: "APROVA_ABUSEIPDB_KEY", lookup.CleanTalk: "APROVA_CLEANTALK_KEY"}
+	for _, p := range s.lookups.Off() {
+		log.Printf("lookups: %s is listed but %s is empty; asking the others only", p, keyEnv[p])
 	}
 	s.inbox = opt.Inbox
 	if s.inbox == nil && cfg.IMAPHost != "" {

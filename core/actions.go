@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
 const maxText = 4000
@@ -28,36 +29,37 @@ type reviewView struct {
 }
 
 type requestView struct {
-	Service       string         `json:"service"`
-	ServiceName   string         `json:"service_name"`
-	ID            string         `json:"id"`
-	Pending       bool           `json:"pending"`
-	Username      string         `json:"username"`
-	Email         string         `json:"email"`
-	Reason        string         `json:"reason"`
-	Created       string         `json:"created"`
-	Round         int            `json:"round"`
-	Escalated     bool           `json:"escalated"`
-	Awaiting      string         `json:"awaiting"`
-	Undeliverable bool           `json:"undeliverable"` // the question e-mail bounced
-	Decision      string         `json:"decision"`
-	DecidedBy     string         `json:"decided_by"`
-	Checks        []module.Check `json:"checks"`
-	Origin        *originView    `json:"origin,omitempty"`     // where the sign-up came from
-	Breaches      []breachView   `json:"breaches,omitempty"`   // the e-mail in public breaches
-	Reputation    []repView      `json:"reputation,omitempty"` // the IP and e-mail in spam and abuse databases
-	Reviews       []reviewView   `json:"reviews"`
-	Tally         tally          `json:"tally"`
-	Comments      []comment      `json:"comments"`
-	MyVote        string         `json:"my_vote"`
-	CanReview     bool           `json:"can_review"`
-	CanDecide     bool           `json:"can_decide"`
-	CanDeescalate bool           `json:"can_deescalate"`
-	WouldApprove  bool           `json:"would_approve"` // my approval completes the quorum
-	WouldReject   bool           `json:"would_reject"`  // my rejection completes the reject quorum
-	SilentReject  bool           `json:"silent_reject"`
-	SendsWelcome  bool           `json:"sends_welcome"`
-	NoReason      bool           `json:"no_reason"` // the app's form asks for no reason
+	Service       string          `json:"service"`
+	ServiceName   string          `json:"service_name"`
+	ID            string          `json:"id"`
+	Pending       bool            `json:"pending"`
+	Username      string          `json:"username"`
+	Email         string          `json:"email"`
+	Reason        string          `json:"reason"`
+	Created       string          `json:"created"`
+	Round         int             `json:"round"`
+	Escalated     bool            `json:"escalated"`
+	Awaiting      string          `json:"awaiting"`
+	Undeliverable bool            `json:"undeliverable"` // the question e-mail bounced
+	Decision      string          `json:"decision"`
+	DecidedBy     string          `json:"decided_by"`
+	Checks        []module.Check  `json:"checks"`
+	Origin        *lookup.Origin  `json:"origin,omitempty"`     // where the sign-up came from
+	Breaches      []lookup.Breach `json:"breaches,omitempty"`   // the e-mail in public breaches
+	Reputation    []lookup.Rep    `json:"reputation,omitempty"` // the IP and e-mail in spam and abuse databases
+	Domain        *lookup.Domain  `json:"domain,omitempty"`     // the e-mail's domain: registration, hosting, site
+	Reviews       []reviewView    `json:"reviews"`
+	Tally         tally           `json:"tally"`
+	Comments      []comment       `json:"comments"`
+	MyVote        string          `json:"my_vote"`
+	CanReview     bool            `json:"can_review"`
+	CanDecide     bool            `json:"can_decide"`
+	CanDeescalate bool            `json:"can_deescalate"`
+	WouldApprove  bool            `json:"would_approve"` // my approval completes the quorum
+	WouldReject   bool            `json:"would_reject"`  // my rejection completes the reject quorum
+	SilentReject  bool            `json:"silent_reject"`
+	SendsWelcome  bool            `json:"sends_welcome"`
+	NoReason      bool            `json:"no_reason"` // the app's form asks for no reason
 }
 
 func (s *Server) lookup(w http.ResponseWriter, r *http.Request, sess session) (*service, bool) {
@@ -125,7 +127,7 @@ func (s *Server) buildRequest(ctx context.Context, sess session, svc *service, i
 	}
 	if rv.Pending {
 		rv.Checks = s.checks.run(ctx, q, caps.NoReason)
-		rv.Origin, rv.Breaches, rv.Reputation = s.enrich(ctx, sess, svc, q)
+		rv.Origin, rv.Breaches, rv.Reputation, rv.Domain = s.enrich(ctx, sess, svc, q)
 		if o := rv.Origin; o != nil && o.SameIPSeen {
 			// Shown, never required: it is not one of coreChecks.
 			bad := o.SameIP["suspended"] + o.SameIP["disabled"] + o.SameIP["silenced"]

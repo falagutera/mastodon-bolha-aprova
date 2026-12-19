@@ -3,6 +3,11 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.22.0 — 2026-12-19
+
+- A **Domain** card on the page of a pending request, with `lookups.domains: [iptools]`: the e-mail's domain, its registration (date, age, registrar, statuses, abuse contact, asked by iptools at the registry), where it is hosted and whether a site answers on it. "Not registered" only when the registry says so. Big e-mail providers are not looked up. The idea and first version are Victor's (MR !1).
+- The lookups (where it came from, e-mail history, reputation) moved to goweb's `lookup` package, shared with ajuda; nothing changes on the page or in the config.
+
 ## 0.21.0 — 2026-12-19
 
 - **The queue looks like the other bolha dashboards (vigia, ajuda).** The header shows who is signed in with the role as a badge, next to Queue, Log, Release notes and Sign out. The queue has one button per profile (`/queue?p=<id>`, kept with the filter; none when the role sees one profile), cards that count pending sign-ups as All, New, In review, Waiting for answer and Escalated (each card is the filter it names), and one table per service, under a line with its color and how many are pending: account with e-mail and reason, failed checks, state with votes, and how long ago it arrived.

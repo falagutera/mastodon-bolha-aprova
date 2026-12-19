@@ -5,6 +5,8 @@ import (
 	"log"
 	"sync"
 
+	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
+
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
 )
 
@@ -15,12 +17,13 @@ const checkIPShared = "ip_shared"
 // enrich runs the lookups for the page of one pending request, in parallel and
 // within lookupTimeout. Whatever doesn't answer in time is shown as unavailable.
 // Only buildRequest calls it, and only while the request is pending (rule 1).
-func (s *Server) enrich(ctx context.Context, sess session, svc *service, q module.Request) (*originView, []breachView, []repView) {
-	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+func (s *Server) enrich(ctx context.Context, sess session, svc *service, q module.Request) (*lookup.Origin, []lookup.Breach, []lookup.Rep, *lookup.Domain) {
+	ctx, cancel := context.WithTimeout(ctx, lookup.Timeout)
 	defer cancel()
-	var origin *originView
-	var breaches []breachView
-	var rep []repView
+	var origin *lookup.Origin
+	var breaches []lookup.Breach
+	var rep []lookup.Rep
+	var dom *lookup.Domain
 	var wg sync.WaitGroup
 	if q.IP != "" {
 		wg.Add(1)
@@ -34,7 +37,7 @@ func (s *Server) enrich(ctx context.Context, sess session, svc *service, q modul
 					}
 				}
 			}()
-			origin = s.lookups.origin(ctx, q.IP)
+			origin = s.lookups.Origin(ctx, q.IP)
 			if origin == nil {
 				return
 			}
@@ -51,20 +54,27 @@ func (s *Server) enrich(ctx context.Context, sess session, svc *service, q modul
 			origin.SameIP, origin.SameIPMore, origin.SameIPURL, origin.SameIPSeen = m.Counts, m.More, m.AdminURL, true
 		}()
 	}
-	if (len(s.lookups.cfg.Breaches) > 0 || s.lookups.cfg.hibpWanted) && q.Email != "" {
+	if s.lookups.AsksBreaches() && q.Email != "" {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			breaches = s.lookups.breaches(ctx, q.Email)
+			breaches = s.lookups.Breaches(ctx, q.Email)
 		}()
 	}
-	if len(s.lookups.cfg.Reputation) > 0 || len(s.lookups.cfg.repOff) > 0 {
+	if s.lookups.AsksReputation() {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			rep = s.lookups.reputation(ctx, q.IP, q.Email)
+			rep = s.lookups.Reputation(ctx, q.IP, q.Email)
+		}()
+	}
+	if s.lookups.AsksDomain() && q.Email != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			dom = s.lookups.Domain(ctx, q.Email)
 		}()
 	}
 	wg.Wait()
-	return origin, breaches, rep
+	return origin, breaches, rep, dom
 }

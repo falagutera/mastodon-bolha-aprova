@@ -205,3 +205,6 @@ checks:
 #   reputation: [sfs, abuseipdb, cleantalk] # spam/abuse reports: StopForumSpam (IP + the e-mail's MD5, no key),
 #                                          # AbuseIPDB (IP only, APROVA_ABUSEIPDB_KEY) and CleanTalk Block Lists
 #                                          # (IP + the e-mail's SHA-256, APROVA_CLEANTALK_KEY).
+#   domains: [iptools]                     # the e-mail's domain, through ip_info (iptools 1.1.0+): registration,
+#                                          # age, registrar, abuse contact, hosting, and whether a site answers
+#                                          # on it. Only the domain leaves aprova. Needs ip_info.
