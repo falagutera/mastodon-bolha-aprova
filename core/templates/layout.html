@@ -12,26 +12,21 @@
 <div class="wrap">
 <header class="top">
   <a class="brand" href="/"><span class="bubble"></span>aprova</a>
-  <span class="toplinks">
-    <a class="toggle" href="/release-notes"{{if eq .Nav "notes"}} aria-current="page"{{end}}>{{.T.nav_notes}}</a>
+  <nav class="toplinks" aria-label="{{.T.nav}}">
+    {{if .Acct}}<span class="me"><span class="lbl">{{.T.team}}</span><strong>@{{.Acct}}</strong>{{if .Role}}<span class="badge">{{.Role}}</span>{{end}}</span>
+    <a class="pill" href="/queue"{{if eq .Nav "queue"}} aria-current="page"{{end}}>{{.T.nav_queue}}</a>
+    <a class="pill" href="/audit"{{if eq .Nav "audit"}} aria-current="page"{{end}}>{{.T.nav_audit}}</a>{{end}}
+    <a class="pill" href="/release-notes"{{if eq .Nav "notes"}} aria-current="page"{{end}}>{{.T.nav_notes}}</a>
     {{if .Acct}}<form method="post" action="/logout" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="toggle">{{.T.logout}}</button>
+      <button type="submit" class="pill">{{.T.logout}}</button>
     </form>{{end}}
     <span class="langsel" role="group" aria-label="{{.T.language}}">
       <a href="/?lang=pt" hreflang="pt-BR"{{if eq .T.lang "pt-BR"}} aria-current="true"{{end}}>PT</a>·<a href="/?lang=en" hreflang="en"{{if eq .T.lang "en"}} aria-current="true"{{end}}>EN</a>
     </span>
-  </span>
+  </nav>
 </header>
-{{if .Acct}}<nav class="tabs" aria-label="{{.T.nav}}">
-  <a class="pilltab" href="/queue"{{if eq .Nav "queue"}} aria-current="page"{{end}}>{{.T.nav_queue}}</a>
-  <a class="pilltab" href="/audit"{{if eq .Nav "audit"}} aria-current="page"{{end}}>{{.T.nav_audit}}</a>
-  <a class="pilltab" href="/how-it-works"{{if eq .Nav "rules"}} aria-current="page"{{end}}>{{.T.nav_rules}}</a>
-  {{if .TeamChat}}<a class="pilltab" href="{{.TeamChat}}" target="_blank" rel="noopener noreferrer">{{.T.nav_chat}} ↗</a>{{end}}
-  <form method="post" action="/api-token" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="pilltab">{{.T.nav_token}}</button></form>
-  <span class="stamp who"><i></i>@{{.Acct}} · {{.Role}}</span>
-</nav>
-{{end}}<main>
+<main>
 {{if .Flash}}<p class="flash" role="status">{{.Flash}}</p>{{end}}
 {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
 {{end}}

@@ -871,3 +871,29 @@ func TestAPITokenLifetime(t *testing.T) {
 		t.Errorf("the token works: %d", status)
 	}
 }
+
+// The queue's cards count pending sign-ups per filter over the profiles shown, and the
+// profile buttons narrow the queue to one profile.
+func TestQueueCardsAndProfileButtons(t *testing.T) {
+	w := newWorld(t)
+	w.bolha.add(uniq(), "ana", "ana@example.org", "I write about coops")
+	w.gitlab.add("78", "gl-user", "gl@example.org")
+	sabia := w.login("sabia")
+	_, _, page := sabia.do(http.MethodGet, "/queue", nil)
+	for _, want := range []string{`href="/queue?p=gcn"`, `<span class="n">2</span>`, "@ana", "@gl-user"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("queue lacks %q", want)
+		}
+	}
+	_, _, page = sabia.do(http.MethodGet, "/queue?p=gcn", nil)
+	if strings.Contains(page, "@ana") || !strings.Contains(page, "@gl-user") || !strings.Contains(page, `<span class="n">1</span>`) {
+		t.Error("?p=gcn must show only the gcn profile, counted alone")
+	}
+	_, _, page = sabia.do(http.MethodGet, "/queue?p=nope", nil)
+	if !strings.Contains(page, "@ana") || !strings.Contains(page, "@gl-user") {
+		t.Error("an unknown profile must show them all")
+	}
+	if _, _, page := w.login("p1").do(http.MethodGet, "/queue", nil); strings.Contains(page, `href="/queue?p=`) {
+		t.Error("one visible profile: no profile buttons")
+	}
+}

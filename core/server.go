@@ -184,6 +184,20 @@ func parseTemplates(loc *time.Location) (*template.Template, error) {
 	return template.New("").Funcs(template.FuncMap{
 		"when": func(t time.Time) string { return t.In(loc).Format("2006-01-02 15:04") },
 		"zone": func() string { return loc.String() },
+		"ago": func(m map[string]string, t time.Time) string {
+			d := time.Since(t)
+			switch {
+			case t.IsZero():
+				return ""
+			case d < time.Minute:
+				return m["ago_now"]
+			case d < time.Hour:
+				return fmt.Sprintf(m["ago_min"], int(d.Minutes()))
+			case d < 48*time.Hour:
+				return fmt.Sprintf(m["ago_h"], int(d.Hours()))
+			}
+			return fmt.Sprintf(m["ago_d"], int(d.Hours()/24))
+		},
 		"failed": func(cs []module.Check) []module.Check {
 			return slices.DeleteFunc(slices.Clone(cs), func(c module.Check) bool { return c.OK })
 		},
@@ -360,6 +374,9 @@ type viewData struct {
 	Selected string // the profile tab open on the rules page
 	Message  string
 	Profiles []profileView
+	Tabs     []profileTab   // one button per profile the role sees (queue)
+	Profile  string         // the profile shown, "" for all
+	Totals   map[string]int // queue cards: pending per filter, over the profiles shown
 	Filter   string
 	Req      requestView
 	Audit    []auditEntry
@@ -423,20 +440,21 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 // ---- queue
 
 type itemView struct {
-	Service       string   `json:"service"`
-	ID            string   `json:"id"`
-	Username      string   `json:"username"`
-	Email         string   `json:"email"`
-	Reason        string   `json:"reason"`
-	Created       string   `json:"created"`
-	Status        string   `json:"status"` // new, reviewing, ready, blocked, awaiting, escalated
-	Approvals     int      `json:"approvals"`
-	Rejects       int      `json:"rejects"`
-	Needed        int      `json:"needed"`
-	Stale         bool     `json:"stale"`
-	Flags         []string `json:"flags"` // failed checks
-	Undeliverable bool     `json:"undeliverable"`
-	CanBulk       bool     `json:"can_bulk"`
+	Service       string    `json:"service"`
+	ID            string    `json:"id"`
+	Username      string    `json:"username"`
+	Email         string    `json:"email"`
+	Reason        string    `json:"reason"`
+	Created       string    `json:"created"`
+	CreatedAt     time.Time `json:"-"`
+	Status        string    `json:"status"` // new, reviewing, ready, blocked, awaiting, escalated
+	Approvals     int       `json:"approvals"`
+	Rejects       int       `json:"rejects"`
+	Needed        int       `json:"needed"`
+	Stale         bool      `json:"stale"`
+	Flags         []string  `json:"flags"` // failed checks
+	Undeliverable bool      `json:"undeliverable"`
+	CanBulk       bool      `json:"can_bulk"`
 }
 
 type serviceView struct {
@@ -469,6 +487,16 @@ func (s *Server) color(id string) int {
 
 var filters = []string{"new", "reviewing", "awaiting", "escalated"}
 
+type profileTab struct{ ID, Name string }
+
+// filterOf is the queue card a status counts under ("reviewing" also holds ready and objected).
+func filterOf(status string) string {
+	if status == "ready" || status == "blocked" {
+		return "reviewing"
+	}
+	return status
+}
+
 func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request, sess session) {
 	v := s.view(r, sess, "queue")
 	v.Filter = r.URL.Query().Get("f")
@@ -476,7 +504,18 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request, sess sessio
 		v.Filter = ""
 	}
 	date := v.T["date_format"]
-	for _, p := range s.visibleProfiles(sess.Role) {
+	v.Totals = map[string]int{}
+	visible := s.visibleProfiles(sess.Role)
+	for _, p := range visible {
+		v.Tabs = append(v.Tabs, profileTab{ID: p.id, Name: p.Name})
+		if p.id == r.URL.Query().Get("p") {
+			v.Profile = p.id
+		}
+	}
+	for _, p := range visible {
+		if v.Profile != "" && p.id != v.Profile {
+			continue
+		}
 		pv := profileView{ID: p.id, Name: p.Name, Counts: map[string]int{}}
 		var wg sync.WaitGroup
 		svcs := make([]serviceView, len(p.Services))
@@ -493,7 +532,9 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request, sess sessio
 			svcs[i].Items = nil
 			for _, it := range all {
 				pv.Counts[it.Status]++
-				if v.Filter == "" || it.Status == v.Filter || v.Filter == "reviewing" && (it.Status == "ready" || it.Status == "blocked") {
+				v.Totals[filterOf(it.Status)]++
+				v.Totals[""]++
+				if v.Filter == "" || filterOf(it.Status) == v.Filter {
 					svcs[i].Items = append(svcs[i].Items, it)
 				}
 			}
@@ -577,7 +618,7 @@ func (s *Server) serviceQueue(ctx context.Context, sess session, svc *service, d
 	for _, q := range reqs {
 		st := states[q.ID]
 		c := counts[q.ID]
-		it := itemView{Service: svc.id, ID: q.ID, Username: q.Username, Email: q.Email, Reason: q.Reason, Created: q.Created.In(s.cfg.loc).Format(date),
+		it := itemView{Service: svc.id, ID: q.ID, Username: q.Username, Email: q.Email, Reason: q.Reason, Created: q.Created.In(s.cfg.loc).Format(date), CreatedAt: q.Created,
 			Approvals: c[0], Rejects: c[1], Needed: svc.profile.Review.Quorum}
 		it.CanBulk = sv.CanBulk && svc.profile.canDecide(sess.Role, st.Escalated)
 		it.Undeliverable = st.Undeliverable

@@ -3,6 +3,12 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.21.0 — 2026-12-19
+
+- **The queue looks like the other bolha dashboards (vigia, ajuda).** The header shows who is signed in with the role as a badge, next to Queue, Log, Release notes and Sign out. The queue has one button per profile (`/queue?p=<id>`, kept with the filter; none when the role sees one profile), cards that count pending sign-ups as All, New, In review, Waiting for answer and Escalated (each card is the filter it names), and one table per service, under a line with its color and how many are pending: account with e-mail and reason, failed checks, state with votes, and how long ago it arrived.
+- The bot's direct messages switch, the API token, "How it works" and the team chat moved to one line under the title.
+- Rejecting in bulk works as before: tick rows in the service's table, then open the bulk reject under it.
+
 ## 0.20.0 — 2026-11-27
 
 - **"How it works" has one tab per profile.** Instead of every profile in one long list, the page shows a tab for each profile the role can see (with its number of services) and one profile at a time; `/how-it-works?profile=<id>` opens a tab directly, so it can be linked. A role that sees one profile gets no tabs. Plain links, no script.
