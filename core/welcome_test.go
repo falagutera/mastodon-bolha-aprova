@@ -163,8 +163,8 @@ func TestRulesPage(t *testing.T) {
 			t.Errorf("rules page without %q", want)
 		}
 	}
-	if !strings.Contains(body, `href="/how-it-works"`) {
-		t.Error("no menu entry")
+	if _, _, queue := p1.do("GET", "/queue", nil); !strings.Contains(queue, `href="/how-it-works"`) {
+		t.Error("no link to the page on the queue")
 	}
 	// p1 sees only the bolha profile: no tabs, and asking for gcn still shows bolha.
 	if strings.Contains(body, `class="proftabs"`) {
