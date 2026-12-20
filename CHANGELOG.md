@@ -3,6 +3,11 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.25.2 — 2026-12-20
+
+- goweb v0.26.0 (tokens and notify hardening in goweb; aprova uses neither path, so nothing changes in its behaviour). No schema change, no new setting.
+- bolha.photos left aprova's bolha profile: its sign-up is only through the bolha.us account now (deployment config, not code).
+
 ## 0.25.1 — 2026-12-20
 
 goweb v0.25.0. No schema change and no new setting.
