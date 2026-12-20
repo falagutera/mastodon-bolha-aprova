@@ -24,7 +24,7 @@ go test -count=1 -p 1 ./...
 for t in agent forgejo gitlab lemmy mastodon peertube writefreely; do go build -tags no_$t ./... || echo "no_$t breaks"; done
 ```
 
-Without `APROVA_TEST_DB_HOST`, 33 core tests **skip** — most of the policy and privacy tests (rules 1, 3, 5–8
+Without `APROVA_TEST_DB_HOST`, 51 core tests **skip** — most of the policy and privacy tests (rules 1, 3, 5–8
 below). A change under `core/` is not tested until the database block runs. The build loop is the same list
 as the one in `.gitlab-ci.yml`; keep them equal.
 
@@ -64,7 +64,8 @@ and `t.Log(body)`. `TestEveryPageRenders` executes every template in both langua
 | `core/server.go` | routes, `page`/`action` wrappers (session, same-site, CSRF, 64 KiB form), `securityHeaders` (CSP), queue |
 | `core/actions.go` | `buildRequest` and `act`: every page and API action ends here; `apply` holds the review/quorum logic |
 | `core/policy.go` | who may view, review, decide, bulk-reject, de-escalate; `tally` (one quorum for both directions) |
-| `core/auth.go`, `core/api.go`, `core/crypto.go` | OAuth sign-in, sessions (tokens sealed with AES-GCM), role re-check, API tokens |
+| `core/auth.go`, `core/api.go`, `core/crypto.go` | OAuth sign-in, sessions (tokens sealed with AES-GCM), role re-check, API tokens and their scopes |
+| `core/limit.go` | the sign-in rate limit per client IP, and `clientIP` behind `APROVA_TRUSTED_PROXIES` |
 | `core/inbox.go`, `notify.go`, `welcome.go`, `digest.go`, `dmteam.go` | IMAP replies and bounces, SMTP, welcome e-mail, Mattermost/DM digests, bot recipients by role |
 | `core/rules.go` | the "How it works" page, built from the running config |
 | `core/i18n.go`, `core/templates/`, `core/assets/` | every text in `en` and `pt-BR`; HTML templates; CSS and fonts |
@@ -83,8 +84,12 @@ A change that weakens one of these is a bug, even if no test catches it yet.
    `TestDecidedElsewhereIsGone`.
 2. **Ids from URLs never reach an app unchecked.** Each module validates the id against its own
    pattern before any request (and checks values the app returns before putting them in a path).
+   Numeric ids are canonical (no leading zero): apps read `0123` as 123, while aprova keys a request's
+   state by the string, so an alias would get votes and an escalation of its own; the core's `getRequest`
+   also refuses an answer about another account.
    Guarded by `moduletest.Run` ("bad ids never reach the app") and per-module `TestBadIDsNeverReachTheServer`,
-   `TestOddLoginFromTheServerIsNotUsed`; the agent checks `wire.ID` (`TestServer`).
+   `TestOddLoginFromTheServerIsNotUsed`, `TestAliasIDCannotDecideAnEscalatedRequest`, `TestCoreRefusesAnAccountUnderAnotherID`;
+   the agent checks `wire.ID` (`TestServer`).
 3. **Check pending right before acting.** Approve/Reject re-read the request and return `module.ErrGone`
    if it was decided meanwhile; nothing is approved twice; a reject never deletes an approved/active
    account. Guarded by `moduletest.Run`, `TestActiveOrBlockedAccountsAreNeverDeleted`, `TestRejectLeavesActiveUsers`,
@@ -101,7 +106,11 @@ A change that weakens one of these is a bug, even if no test catches it yet.
    API goes through the same `act`/`buildRequest`; only moderation roles get in, and losing the role ends
    the session; instance tokens and cookies never authenticate the API. Guarded by `TestOnlyModerationRolesGetIn`,
    `TestAPIUsesTheSameRules`, `TestLosingTheRoleEndsTheSession`, `TestDescalateOnlyBySeniors`,
-   `TestAPITokenCannotBeReplayedAsABrowserSession`, `TestAPIDocsListsAndRevokesOwnTokens`. The API follows goweb's standard and its contract (`core/openapi.yaml`) changes with the routes (`TestAPIStandard`). Forms need CSRF and same-site (`action`; `TestActionsNeedCSRFAndSameSite`).
+   `TestAPITokenCannotBeReplayedAsABrowserSession`, `TestAPIDocsListsAndRevokesOwnTokens`, `TestCookieFindsOnlyBrowserSessions`.
+   A token reads; every API route other than GET needs `requests:act` (`TestAPITokenScopes`,
+   `TestEveryWriteRouteNeedsTheActScope`), and the app never stores NULL scopes for a token
+   (`TestOldTokensBecomeListedAndRevocable`). Actions through a token are marked `via` in the log (`TestAuditMarksAPIActions`).
+   `/login` and `/auth/callback` are rate-limited per client IP (`core/limit.go`, `TestSignInIsRateLimited`). The API follows goweb's standard and its contract (`core/openapi.yaml`) changes with the routes (`TestAPIStandard`). Forms need CSRF and same-site (`action`; `TestActionsNeedCSRFAndSameSite`).
 7. **Quorum semantics.** Approval quorum with the last reviewer's token; one vote per person per round;
    a reject blocks; a conflict goes to `on_conflict`; failed required checks keep the quorum from approving;
    the reject quorum is the same `review.quorum` (default 2, a majority of three). Tests `TestQuorum…`, `TestRejectQuorum…`, `TestOneVotePerPerson`, `TestFailedChecksKeepTheQuorumFromApproving`.
