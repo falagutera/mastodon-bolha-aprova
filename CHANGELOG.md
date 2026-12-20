@@ -3,6 +3,13 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.25.1 — 2026-12-20
+
+goweb v0.25.0. No schema change and no new setting.
+
+- **The lookups skip more addresses that are not on the public internet:** CGNAT (100.64.0.0/10), benchmarking (198.18.0.0/15), reserved, documentation and IETF ranges, and on IPv6 NAT64, 6to4, Teredo and anything outside 2000::/3. A sign-up from such an address gets no origin, "same IP" count or reputation card; the e-mail checks still run. The site check of the e-mail's domain refuses to dial them too.
+- aprova keeps its own sessions in PostgreSQL (sign-out already ends them on the server), so goweb's new session revocation changes nothing here.
+
 ## 0.25.0 — 2026-12-20
 
 - **Apply `schema.sql` as the database owner before starting this version, and once more after it is running.** It adds `sessions.scopes` and `audit_log.via`, turns tokens made on the old `/api-token` page into listed API tokens, and gives every existing API token `read` and `requests:act`. The second run catches tokens the old version made during the rollout.

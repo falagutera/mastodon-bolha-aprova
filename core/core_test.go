@@ -839,7 +839,8 @@ func TestBotFindsTheTeamByRoleAndKeepsToTheHours(t *testing.T) {
 }
 
 // The request page shows where a pending sign-up came from and how many other
-// accounts used the IP, never who they are; a decided request shows none of it.
+// accounts used the IP, never who they are; a decided request shows none of it. The IP is a
+// public one: goweb's PublicAddr gives no origin for documentation ranges (198.51.100.0/24).
 func TestOriginOfAPendingRequest(t *testing.T) {
 	w := newWorld(t)
 	id, spam, fam := uniq(), uniq(), uniq()
@@ -847,14 +848,14 @@ func TestOriginOfAPendingRequest(t *testing.T) {
 	w.bolha.add(spam, "spammer-name", "s@example.org", "")
 	w.bolha.add(fam, "family-name", "f@example.org", "")
 	w.bolha.mu.Lock()
-	w.bolha.accounts[id].IP = "198.51.100.7"
-	w.bolha.accounts[spam].IP, w.bolha.accounts[spam].Approved, w.bolha.accounts[spam].Suspended = "198.51.100.7", true, true
-	w.bolha.accounts[fam].IP, w.bolha.accounts[fam].Approved = "198.51.100.7", true
+	w.bolha.accounts[id].IP = "177.38.10.7"
+	w.bolha.accounts[spam].IP, w.bolha.accounts[spam].Approved, w.bolha.accounts[spam].Suspended = "177.38.10.7", true, true
+	w.bolha.accounts[fam].IP, w.bolha.accounts[fam].Approved = "177.38.10.7", true
 	w.bolha.mu.Unlock()
 
 	p1 := w.login("p1")
 	_, _, page := p1.do(http.MethodGet, "/r/bolha-us/"+id, nil)
-	for _, want := range []string{"198.51.100.7", "1 suspended", "1 active", "/admin/accounts?ip=198.51.100.7", strs("en")["check_ip_shared"]} {
+	for _, want := range []string{"177.38.10.7", "1 suspended", "1 active", "/admin/accounts?ip=177.38.10.7", strs("en")["check_ip_shared"]} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -874,7 +875,7 @@ func TestOriginOfAPendingRequest(t *testing.T) {
 	sabia := w.login("sabia")
 	sabia.post("/r/bolha-us/"+id+"/approve", url.Values{})
 	_, out = api(t, w, sabia.apiToken(), http.MethodGet, "/api/v1/requests/bolha-us/"+id, nil)
-	if s := fmtAny(out); strings.Contains(s, "198.51.100.7") || strings.Contains(s, "origin") {
+	if s := fmtAny(out); strings.Contains(s, "177.38.10.7") || strings.Contains(s, "origin") {
 		t.Errorf("a decided request shows its origin: %s", s)
 	}
 }
