@@ -15,6 +15,9 @@
 instance: https://example.social
 base_url: https://aprova.example.social
 lang: en            # en or pt-BR
+# Where moderators change this file, shown next to the applicant e-mails on "How it works":
+# a label or an https link. Default: the path aprova read.
+# config_source: https://git.example.org/ops/aprova/-/blob/main/aprova.yaml
 
 # Timezone the panel shows times in (IANA name).
 # timezone: America/Sao_Paulo

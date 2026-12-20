@@ -158,7 +158,8 @@ func TestRulesPage(t *testing.T) {
 	if code != 200 || !strings.Contains(body, "How approval works") || !strings.Contains(body, "Automatic rejection:") {
 		t.Fatalf("rules page %d:\n%s", code, body)
 	}
-	for _, want := range []string{"Rejection e-mail:", "Approval e-mail:", "send their own welcome e-mail"} {
+	for _, want := range []string{"Rejection e-mail:", "Approval e-mail:", "send their own welcome e-mail",
+		"E-mails the applicant gets", "profiles.bolha.mail.reject_body", "<code>APROVA_CONFIG</code>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("rules page without %q", want)
 		}

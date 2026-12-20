@@ -25,6 +25,18 @@
   <li><strong>{{$.T.rules_approve_mail_h}}</strong> {{if .ApproveMail}}{{$.T.rules_approve_ours}}{{else}}{{$.T.rules_approve_mail}}{{end}}{{if .AppWelcome}} {{tf $.T (or (and (eq (len .AppWelcome) 1) "rules_approve_app_one") "rules_approve_app") (join .AppWelcome)}}{{end}}{{if .NoWelcome}} {{tf $.T (or (and (eq (len .NoWelcome) 1) "rules_approve_none_one") "rules_approve_none") (join .NoWelcome)}}{{end}}</li>
   <li><strong>{{$.T.rules_manual_h}}</strong> {{$.T.rules_manual}}</li>
 </ul>
-</section>
+{{if .Mails}}<section class="mails" aria-labelledby="mails-{{.ID}}">
+<h3 id="mails-{{.ID}}">{{$.T.rules_mails_h}}</h3>
+<p class="mails-where">{{$.T.rules_mails_file}} {{if $.ConfigSourceURL}}<a href="{{$.ConfigSourceURL}}">{{$.ConfigSource}}</a>{{else}}<code>{{$.ConfigSource}}</code>{{end}}. {{$.T.rules_mails_vars}}</p>
+{{range .Mails}}<details class="mail">
+<summary><b>{{t $.T (printf "rules_mail_%s" .Kind)}}</b> <span class="{{if .On}}on{{else}}off{{end}}">{{if .On}}{{$.T.rules_mail_on}}{{else}}{{$.T.rules_mail_off}}{{end}}</span></summary>
+<p class="mail-keys">{{$.T.rules_mail_keys}} <code>{{.SubjectKey}}</code>, <code>{{.BodyKey}}</code>{{if and (not .On) .Toggle}}. {{$.T.rules_mail_turn_on}} <code>{{.Toggle}}</code>{{end}}{{if and (not .On) (not .Toggle)}}. {{$.T.rules_mail_needs_smtp}}{{end}}</p>
+{{if .Builtin}}<p class="mail-keys">{{$.T.rules_mail_builtin}}</p>{{end}}
+<pre>{{$.T.rules_mail_subject}} {{.Subject}}
+
+{{.Body}}</pre>
+</details>
+{{end}}</section>
+{{end}}</section>
 {{end}}{{end}}</div>
 {{template "foot" .}}

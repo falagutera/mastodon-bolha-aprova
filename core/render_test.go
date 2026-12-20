@@ -85,7 +85,8 @@ func TestRulesPageRenders(t *testing.T) {
 	}
 	a := ruleView{ID: "a", Name: "<b>x</b>", Services: []string{"s1", "s2"}, Approve: []string{"r"}, EscalateTo: []string{"r"}, Quorum: 2, RejectQuorum: 2,
 		Escalate: true, Checks: []string{checkBotSignal}, Welcome: true, Unanswered: 24, NoAutoAct: []string{"s2"}, RejectMail: true, ApproveMail: true,
-		AppWelcome: []string{"s1"}, NoWelcome: []string{"s2", "s3"}}
+		AppWelcome: []string{"s1"}, NoWelcome: []string{"s2", "s3"},
+		Mails: profileMails(&Profile{id: "a", Mail: ProfileMail{WelcomeBody: "<b>x</b> {{.Service}}"}}, true, false, false)}
 	b := ruleView{ID: "b", Name: "B", Services: []string{"s3"}, AutoBounce: true, AppWelcome: []string{"s3", "s4"}, NoWelcome: []string{"s5"}}
 	for _, lang := range supportedLangs {
 		for _, c := range []struct {
@@ -93,7 +94,8 @@ func TestRulesPageRenders(t *testing.T) {
 			selected string
 			tabs     bool
 		}{{[]ruleView{a, b}, "b", true}, {[]ruleView{a}, "a", false}, {nil, "", false}} {
-			v := viewData{T: strs(lang), Lang: lang, Version: "test", Domain: "aprova.example", Acct: "ana", Role: "r", Nav: "rules", Rules: c.rules, Selected: c.selected}
+			v := viewData{T: strs(lang), Lang: lang, Version: "test", Domain: "aprova.example", Acct: "ana", Role: "r", Nav: "rules", Rules: c.rules, Selected: c.selected,
+				ConfigSource: "https://git.example/aprova.yaml", ConfigSourceURL: "https://git.example/aprova.yaml"}
 			var out bytes.Buffer
 			if err := tmpl.ExecuteTemplate(&out, "rules.html", v); err != nil {
 				t.Fatalf("%s: %v", lang, err)
@@ -111,7 +113,31 @@ func TestRulesPageRenders(t *testing.T) {
 			if strings.Contains(page, "rules_") || strings.Contains(page, "—") {
 				t.Errorf("%s: raw key or dash on the page", lang)
 			}
+			// The applicant e-mails come with the profile a only: three boxes, the
+			// template text as written, the keys, and the link to the file.
+			if c.selected == "a" {
+				for _, want := range []string{`class="mail"`, "profiles.a.mail.welcome_body", "profiles.a.mail.approve: true", "{{.Service}}", `<a href="https://git.example/aprova.yaml">`} {
+					if !strings.Contains(page, want) {
+						t.Errorf("%s: e-mail box without %q", lang, want)
+					}
+				}
+				if n := strings.Count(page, `<details class="mail">`); n != 3 {
+					t.Errorf("%s: %d e-mail boxes", lang, n)
+				}
+			}
 		}
+	}
+}
+
+// The built-in text fills what the config leaves empty, and says so.
+func TestProfileMailsFallBackToTheBuiltIn(t *testing.T) {
+	p := &Profile{id: "p", Mail: ProfileMail{Lang: "pt-BR", RejectSubject: "S", RejectBody: "B\n\n"}}
+	m := profileMails(p, true, true, true)
+	if m[2].Subject != "S" || m[2].Body != "B" || m[2].Builtin || m[2].Toggle != "" {
+		t.Errorf("reject = %+v", m[2])
+	}
+	if !m[0].Builtin || m[0].Body != strings.TrimRight(strs("pt-BR")["mail_welcome_body"], "\n") || m[0].Toggle != "profiles.p.mail.welcome: true" {
+		t.Errorf("welcome = %+v", m[0])
 	}
 }
 

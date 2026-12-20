@@ -32,6 +32,11 @@ type Config struct {
 	// bounces (undeliverable). Off by default: a bounce only flags the request.
 	// Never applies to auth: moderator services (no system token to act with).
 	AutoRejectOnBounce bool `yaml:"auto_reject_on_bounce"`
+	// ConfigSource tells moderators where this file is edited: a label such as
+	// "k8s-config: apps/aprova/configmap.yaml", or an https link to it. The "How
+	// it works" page shows it next to the applicant e-mails. Default: the path of
+	// the file aprova read.
+	ConfigSource string `yaml:"config_source"`
 	// Timezone the panel shows times in (IANA name). Default America/Sao_Paulo.
 	Timezone string `yaml:"timezone"`
 	loc      *time.Location
@@ -174,7 +179,11 @@ func LoadConfig(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ParseConfig(raw, os.Getenv)
+	c, err := ParseConfig(raw, os.Getenv)
+	if c != nil && c.ConfigSource == "" {
+		c.ConfigSource = path
+	}
+	return c, err
 }
 
 // ParseConfig is LoadConfig without the file system, for tests.
@@ -256,6 +265,9 @@ func (c *Config) validate(getenv func(string) string) error {
 	c.Lookups.HIBPKey, c.Lookups.AbuseIPDBKey, c.Lookups.CleanTalkKey = getenv("APROVA_HIBP_KEY"), getenv("APROVA_ABUSEIPDB_KEY"), getenv("APROVA_CLEANTALK_KEY")
 	if err := c.Lookups.Validate(); err != nil {
 		return err
+	}
+	if strings.Contains(c.ConfigSource, "://") && !strings.HasPrefix(c.ConfigSource, "https://") {
+		return errors.New("config: config_source must be a label or an https link")
 	}
 	if c.TeamChat != "" {
 		if u, err := url.Parse(c.TeamChat); err != nil || u.Scheme != "https" || u.Host == "" {

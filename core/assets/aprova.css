@@ -174,3 +174,16 @@ pre.token{border-color:var(--accent);background:var(--accent-soft)}
 .rulecard .svcs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
 .rulecard .svcs span{font-family:var(--mono);font-size:.74rem;padding:3px 9px;border:1px solid var(--border);border-radius:999px;color:var(--text-dim)}
 .counts{display:inline-flex;flex-wrap:wrap;gap:6px;vertical-align:middle}
+
+/* how it works: the e-mails the applicant gets, as the config has them */
+.mails{margin:14px 0 4px;padding-top:12px;border-top:1px solid var(--border)}
+.mails h3{font-size:1rem;margin:0 0 4px}
+.mails-where,.mail-keys{color:var(--text-dim);margin:4px 0 8px;overflow-wrap:anywhere}
+.mails code{font-family:var(--mono);font-size:.82rem;overflow-wrap:anywhere}
+.mail{margin:8px 0;border:1px solid var(--border);border-radius:12px;padding:0 14px}
+.mail summary{cursor:pointer;padding:10px 0;display:flex;gap:10px;align-items:baseline}
+.mail[open] summary{border-bottom:1px solid var(--border);margin-bottom:6px}
+.mail summary .on,.mail summary .off{font-family:var(--mono);font-size:.74rem;border:1px solid currentColor;border-radius:999px;padding:1px 9px}
+.mail summary .on{color:var(--ok)}
+.mail summary .off{color:var(--text-faint)}
+.mail pre{margin:6px 0 12px}

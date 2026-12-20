@@ -2,6 +2,7 @@ package core
 
 import (
 	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -30,6 +31,45 @@ type ruleView struct {
 	ApproveMail  bool
 	AppWelcome   []string // services whose app e-mails the person on approval
 	NoWelcome    []string // services where approval sends nothing
+	Mails        []mailView
+}
+
+// mailView is one e-mail the applicant can get, as the template in the config
+// (or the built-in one) reads, with the key that changes it.
+type mailView struct {
+	Kind       string // welcome, approve, reject
+	On         bool
+	Toggle     string // the key that turns it on, when there is one
+	Subject    string
+	Body       string
+	SubjectKey string
+	BodyKey    string
+	Builtin    bool // the config leaves it empty: aprova's own text
+}
+
+// profileMails lists, in the order a person meets them, the e-mails of a profile.
+func profileMails(p *Profile, welcome, approve, reject bool) []mailView {
+	t := strs(p.Mail.Lang)
+	key := "profiles." + p.id + ".mail."
+	mk := func(kind string, on bool, toggle, subject, body string) mailView {
+		m := mailView{Kind: kind, On: on, Subject: subject, Body: body, SubjectKey: key + kind + "_subject", BodyKey: key + kind + "_body"}
+		if toggle != "" {
+			m.Toggle = key + toggle + ": true"
+		}
+		if m.Subject == "" {
+			m.Subject, m.Builtin = t["mail_"+kind+"_subject"], true
+		}
+		if m.Body == "" {
+			m.Body, m.Builtin = t["mail_"+kind+"_body"], true
+		}
+		m.Subject, m.Body = strings.TrimSpace(m.Subject), strings.TrimRight(m.Body, "\n")
+		return m
+	}
+	return []mailView{
+		mk("welcome", welcome, "welcome", p.Mail.WelcomeSubject, p.Mail.WelcomeBody),
+		mk("approve", approve, "approve", p.Mail.ApproveSubject, p.Mail.ApproveBody),
+		mk("reject", reject, "", p.Mail.RejectSubject, p.Mail.RejectBody),
+	}
 }
 
 func (s *Server) handleRules(w http.ResponseWriter, r *http.Request, sess session) {
@@ -41,6 +81,7 @@ func (s *Server) handleRules(w http.ResponseWriter, r *http.Request, sess sessio
 			AutoBounce: s.cfg.AutoRejectOnBounce, StaleDays: s.cfg.Checks.InfoStaleDays,
 			RejectMail: s.mailer != nil && p.Mail.From != "", ApproveMail: p.Mail.Approve && s.mailer != nil && p.Mail.From != "",
 			Unanswered: p.Review.RejectUnansweredHours}
+		rv.Mails = profileMails(p, rv.Welcome, rv.ApproveMail, rv.RejectMail)
 		if rv.Name == "" {
 			rv.Name = p.id
 		}
@@ -67,6 +108,13 @@ func (s *Server) handleRules(w http.ResponseWriter, r *http.Request, sess sessio
 				v.Selected = rv.ID
 			}
 		}
+	}
+	v.ConfigSource = s.cfg.ConfigSource
+	if v.ConfigSource == "" { // ParseConfig without a file (tests, embedding)
+		v.ConfigSource = "APROVA_CONFIG"
+	}
+	if strings.HasPrefix(v.ConfigSource, "https://") {
+		v.ConfigSourceURL = v.ConfigSource
 	}
 	s.render(w, "rules.html", http.StatusOK, v)
 }

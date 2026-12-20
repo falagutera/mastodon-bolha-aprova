@@ -125,6 +125,8 @@ Asking the applicant, reading answers and spotting bounces use two mailboxes, bo
 
 Keep the two addresses **different**: the readers both mark messages seen, so a bounce landing in the reply mailbox would be marked seen before it could be read as a bounce. Bounce reading turns on only when `APROVA_IMAP_HOST` and `APROVA_SMTP_USER` are set and the two users differ. `auto_reject_on_bounce` (top-level, default `false`) never applies to `auth: moderator` services — a system reject has no moderator token to act with, so those are only flagged.
 
+The "How it works" page lists, per profile, the e-mails the applicant gets (welcome, approval, rejection) as the running config has them, with the keys that change each one and where the file lives (`config_source`, a label or an https link; default the config path).
+
 ## API
 
 Everything the pages do is in the JSON API, under `/api/v1` on the panel's own address.

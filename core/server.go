@@ -371,18 +371,20 @@ type viewData struct {
 	Releases template.HTML
 	Rules    []ruleView
 	Selected string // the profile tab open on the rules page
-	Message  string
-	Profiles []profileView
-	Tabs     []profileTab   // one button per profile the role sees (queue)
-	Profile  string         // the profile shown, "" for all
-	Totals   map[string]int // queue cards: pending per filter, over the profiles shown
-	Filter   string
-	Req      requestView
-	Audit    []auditEntry
-	Mail     bool
-	Filters  []string
-	DM       bool // this moderator is a recipient of the bot's messages
-	DMOff    bool
+	// Where the config is edited, shown with the applicant e-mails (rules page).
+	ConfigSource, ConfigSourceURL string
+	Message                       string
+	Profiles                      []profileView
+	Tabs                          []profileTab   // one button per profile the role sees (queue)
+	Profile                       string         // the profile shown, "" for all
+	Totals                        map[string]int // queue cards: pending per filter, over the profiles shown
+	Filter                        string
+	Req                           requestView
+	Audit                         []auditEntry
+	Mail                          bool
+	Filters                       []string
+	DM                            bool // this moderator is a recipient of the bot's messages
+	DMOff                         bool
 	// The API token page: the lifetimes to pick from, and when the token made expires.
 	TokenDays    []int
 	TokenExpires time.Time

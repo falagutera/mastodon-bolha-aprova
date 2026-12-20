@@ -3,6 +3,11 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.23.0 — 2026-12-20
+
+- **"How it works" shows the e-mails the applicant gets.** Under each profile, a box per message (on sign-up, when we approve, when we reject) says whether it is sent and shows its subject and text as the config has them, with the template variables, plus the keys that change it (`profiles.<id>.mail.welcome_subject`, `…_body`) and, when it is off, the key that turns it on. A part left empty in the config shows aprova's built-in text, and says so.
+- **`config_source`** (optional, top level): where moderators change the config, a label or an https link, shown in that box. Default: the path of the file aprova read.
+
 ## 0.22.0 — 2026-12-19
 
 - A **Domain** card on the page of a pending request, with `lookups.domains: [iptools]`: the e-mail's domain, its registration (date, age, registrar, statuses, abuse contact, asked by iptools at the registry), where it is hosted and whether a site answers on it. "Not registered" only when the registry says so. Big e-mail providers are not looked up. The idea and first version are Victor's (MR !1).

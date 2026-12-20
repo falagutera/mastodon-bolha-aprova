@@ -81,12 +81,18 @@ func TestConfigRefusesWhatIsUnclear(t *testing.T) {
 		"http service":        {"url: https://code.example", "url: http://code.example"},
 		"unknown field":       {"lang: en", "lang: en\nlanguage: en"},
 		"quorum":              {"quorum: 2", "quorum: 99"},
+		"http config_source":  {"lang: en", "lang: en\nconfig_source: http://git.example/aprova.yaml"},
 	} {
 		if !strings.Contains(refuseBase, change[0]) {
 			t.Fatalf("%s: base has no %q", name, change[0])
 		}
 		if _, err := ParseConfig([]byte(strings.Replace(refuseBase, change[0], change[1], 1)), get); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+	for _, ok := range []string{`"k8s-config: apps/aprova/configmap.yaml"`, "https://git.example/aprova.yaml"} {
+		if _, err := ParseConfig([]byte(strings.Replace(refuseBase, "lang: en", "lang: en\nconfig_source: "+ok, 1)), get); err != nil {
+			t.Errorf("config_source %q refused: %v", ok, err)
 		}
 	}
 	delete(env, "APROVA_GITLAB_TOKEN")
