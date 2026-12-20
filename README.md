@@ -242,7 +242,7 @@ Errors come as `{"error": "code", "message": "..."}` (goweb's standard body; pro
 ### Examples
 
 ```sh
-TOKEN=aprova_...            # from the "API token" page
+TOKEN=aprova_...            # from /api-docs, kept in your vault
 API=https://aprova.example.org/api/v1
 
 curl -s -H "Authorization: Bearer $TOKEN" $API/me
