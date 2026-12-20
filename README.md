@@ -57,7 +57,27 @@ Choose the modules in the configuration (`modules: [mastodon, gitlab]` or `all`)
 
 aprova needs **PostgreSQL**, an **OAuth app** on your sign-in instance, and to run **behind HTTPS** (the session cookie needs it). The instance and the apps you approve go in the YAML config ([`config.example.yaml`](config.example.yaml)); the secrets go in the environment ([`.env.example`](.env.example)).
 
-**Register the OAuth app** on the sign-in instance (any install path needs this):
+### Setting up the Mastodon instance
+
+All of this happens on the sign-in instance, signed in as an admin.
+
+**a. Approval on sign-up.** aprova only sees accounts waiting for approval. In *Administration →
+Server settings → Registrations*, choose "Approval required for sign up", and preferably also
+require a reason to join, which aprova shows to the team. With open sign-ups the queue stays
+empty.
+
+**b. The team's roles.** Moderators sign in with their own accounts, and their role on the
+instance decides what they can do in aprova:
+- A role that approves (`auth: moderator`, the default) needs the **Manage Users** permission
+  (*Administration → Roles → edit*). Without it, sign-in works but the queue answers 403, because
+  the moderator's own token approves and rejects, and the instance's moderation log names them.
+- A profile's `approve`, `bulk_reject` and `escalate_to` in [`config.example.yaml`](config.example.yaml)
+  take role names, spelled exactly as the instance spells them.
+- `recipient_role_ids` takes role ids: the number in the address when you edit the role,
+  `/admin/roles/<id>/edit`.
+
+**c. The sign-in app.** Register it once (the answer has `client_id` and `client_secret`, for
+`APROVA_CLIENT_ID` and `APROVA_CLIENT_SECRET`):
 
 ```sh
 curl -F client_name=aprova \
@@ -67,6 +87,32 @@ curl -F client_name=aprova \
 ```
 
 With no `auth: moderator` service, `profile` alone is enough.
+
+**d. Service accounts and tokens (all optional).** aprova runs with just the sign-in app. These
+tokens add what has to work with nobody signed in:
+1. Create the account (e.g. @aprova) and mark it as a bot in *Preferences → Profile*.
+2. If it reads or changes accounts, give it a role with **Manage Users**. Turn off "Display role
+   badge" on that role if it shouldn't show on the profile.
+3. Signed in as that account, make one application per token in *Preferences → Development →
+   New application*, with only the scopes in the table.
+4. Copy "Your access token".
+
+| Token | Scopes | Account | For |
+|---|---|---|---|
+| `digest_token_env` (e.g. `APROVA_MAIN_DIGEST_TOKEN`) | `admin:read:accounts` | service account with Manage Users | the digest and the welcome e-mail with nobody signed in; also `lookup_token_env` for DMs by role |
+| `act_token_env` (e.g. `APROVA_MAIN_ACT_TOKEN`) | `admin:read:accounts admin:write:accounts` | service account with Manage Users | aprova's own decisions: the `reject_unanswered_hours` deadline and `auto_reject_on_bounce` |
+| `mastodon_dm.token_env` (e.g. `APROVA_BOT_TOKEN`) | `write:statuses` | the bot account (no role needed) | DMs to the team: the digest and escalations |
+| `token_env` of another instance (e.g. `APROVA_SISTER_TOKEN`) | `admin:read:accounts admin:write:accounts` | service account with Manage Users **on that instance** | an instance the team has no accounts on (`auth: token`) |
+
+The variable names are yours: the config names them, and `.env` holds the values.
+
+**e. Test a token** before going on:
+
+```sh
+# 200 and a JSON list of pending accounts (403: the role lacks Manage Users; 401: wrong token)
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
+  "https://example.social/api/v1/admin/accounts?pending=true"
+```
 
 ### Docker
 
@@ -79,6 +125,15 @@ docker compose up -d
 ```
 
 It listens on `127.0.0.1:8080`; put your HTTPS reverse proxy in front. Pin the image to a released tag in production (see [Versions](#versions)).
+
+**Upgrading.** Read the [CHANGELOG](CHANGELOG.md) first. A release that changes `schema.sql` says so. Apply it as the owner before starting the new version (it is safe to run again):
+
+```sh
+docker compose exec -T postgres psql -U postgres -d aprova -f /schema.sql
+docker compose up -d --build
+```
+
+To use the published image instead of building, replace `build: .` in `docker-compose.yml` with `image: registry.gutocarvalho.net/images/aprova:X.Y.Z-BUILD` (public; tags in [Versions](#versions)).
 
 ### Kubernetes
 

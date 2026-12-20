@@ -6,13 +6,16 @@
 #   3. docker compose up -d
 #
 # Postgres applies schema.sql on first boot only (an empty data dir). After an
-# upgrade that changes schema.sql, re-apply it by hand as the database owner.
+# upgrade that changes schema.sql (the CHANGELOG says so), re-apply it as the owner:
+#   docker compose exec -T postgres psql -U postgres -d aprova -f /schema.sql
 # The app connects as a limited role 'aprova'; the tables are owned by the
 # superuser, so the app can read/append but can't alter the schema (see README).
 services:
   aprova:
     build: .
     image: aprova:local
+    # or, instead of the two lines above, the published image (public):
+    # image: registry.gutocarvalho.net/images/aprova:X.Y.Z-BUILD
     container_name: aprova
     restart: unless-stopped
     env_file: .env
