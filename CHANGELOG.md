@@ -3,6 +3,15 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.26.0 — 2026-12-20
+
+- **Apply `schema.sql` as the database owner right before starting this version.** It adds `sessions.instance`, `reviews.reviewer_instance`, `comments.author_instance` and `audit_log.actor_instance` (existing rows are the primary instance's), and the vote key becomes one vote per account *per instance* per round. Safe to run again. Between applying it and the new version running, votes from the old version fail; apply it right before the rollout.
+- **Sign in from more than one Mastodon instance.** `instance:` stays the primary; `sign_in:` lists more instances, each with its own OAuth app (`client_id_env`, `client_secret_env`) and the same redirect URI, `<base_url>/auth/callback`: the sealed sign-in state says which instance the code is from, so nobody can switch instances in the middle (an `iss` from another instance is refused too). The login page has one button per instance ("Sign in with …").
+- **Roles of another instance are named with its host**, e.g. `jornalismo.social:Admin`; bare names stay roles on the primary. Someone signed in elsewhere sees and acts on a profile only through such a role, so a role named `Sábios` on another instance opens nothing. The role is checked every minute on the person's own instance.
+- **Identity carries the instance everywhere** (sessions, API tokens, votes, comments, the log): account 5 on two instances is two people, and each counts toward the quorum. People from another instance show as `user@host`; `GET /api/v1/me` gains `instance`.
+- `auth: moderator` works on any sign-in instance, only for people signed in there: the config refuses a profile that mixes such a service with roles of another instance. The bot's DMs and their on/off preference are for primary accounts only.
+- Sign-in on an instance asks for the admin scopes only where an `auth: moderator` service lives; elsewhere just `profile`.
+
 ## 0.25.2 — 2026-12-20
 
 - goweb v0.26.0 (tokens and notify hardening in goweb; aprova uses neither path, so nothing changes in its behaviour). No schema change, no new setting.

@@ -68,7 +68,7 @@ cp config.example.yaml aprova.yaml   # your instance, roles and the apps you app
 
 ### 2. The Mastodon instance
 
-All of this happens on the sign-in instance, signed in as an admin.
+All of this happens on the (primary) sign-in instance, signed in as an admin.
 
 **a. Approval on sign-up.** aprova only sees accounts waiting for approval. In *Administration →
 Server settings → Registrations*, choose "Approval required for sign up", and preferably also
@@ -96,6 +96,25 @@ curl -F client_name=aprova \
 ```
 
 With no `auth: moderator` service, `profile` alone is enough.
+
+**A second sign-in instance (optional).** The team of another instance can sign in with their own
+accounts there, for a profile of their own (e.g. a sister instance whose sign-ups use a service
+token):
+1. On that instance, register an app the same way, with the **same redirect URI**
+   (`https://aprova.example.social/auth/callback`): aprova tells instances apart by the sign-in
+   state, not by the address. Scope `profile` is enough unless an `auth: moderator` service is on that
+   instance (then also `admin:read:accounts admin:write:accounts`).
+2. List it under `sign_in:` in the config, with `client_id_env` and `client_secret_env` naming two
+   new variables in `.env`.
+3. In a profile, name its roles with the host in front: `sister.example:Admin`,
+   `sister.example:Moderator`. Bare names are roles on the primary instance only, so a role called
+   `Admin` there never opens a profile that names the primary's `Admin`, and someone signed in there
+   sees only the profiles that name one of their instance's roles.
+
+The login page shows one button per instance. aprova keeps the instance with every identity
+(sessions, API tokens, votes, comments, the log): account 5 on each instance is two people, and
+each counts toward the quorum. The role is checked every minute on the person's own instance. The
+bot's DMs (`mastodon_dm`) go to accounts on the primary instance only.
 
 **d. Service accounts and tokens (all optional).** aprova runs with just the sign-in app. These
 tokens add what has to work with nobody signed in:
@@ -186,7 +205,7 @@ The API follows the same rules as the pages: you see only the profiles your role
 |---|---|
 | `GET /api/v1/openapi.json` | The contract (OpenAPI 3.1), public; the page `/api-docs` shows it for people |
 | `GET /api/v1/health` | Health in goweb's standard format (database) |
-| `GET /api/v1/me` | Account, role, visible profiles, modules |
+| `GET /api/v1/me` | Account, role, the instance you signed in with, visible profiles, modules |
 | `GET /api/v1/queue` | Pending requests per profile and service, with counts by status |
 | `GET /api/v1/search?email=` | Pending requests with that e-mail, in every visible service |
 | `GET /api/v1/requests/{service}/{id}` | One request: checks, reviews, tally, discussion, what you may do |

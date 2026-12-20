@@ -10,9 +10,20 @@
 # boots with only APROVA_CLIENT_ID / APROVA_CLIENT_SECRET / APROVA_ENCRYPTION_KEY
 # and the database set.
 
-# Moderators sign in with their account on this Mastodon instance. The role
-# names under `approve:` / `escalate_to:` are role names there.
+# Moderators sign in with their account on this Mastodon instance (the primary).
+# The role names under `approve:` / `escalate_to:` are role names there.
 instance: https://example.social
+
+# More instances people may sign in with, each with its own OAuth app (same
+# redirect URI, <base_url>/auth/callback) whose credentials come from the
+# variables named here. Someone signed in there gets in only through roles a
+# profile names qualified with the host, e.g. "sister.example:Admin"; bare names
+# are always roles on the primary. The login page has one button per instance.
+# sign_in:
+#   - url: https://sister.example
+#     name: sister.example                   # on the button; default the host
+#     client_id_env: APROVA_SISTER_CLIENT_ID
+#     client_secret_env: APROVA_SISTER_CLIENT_SECRET
 base_url: https://aprova.example.social
 lang: en            # en or pt-BR
 # Where moderators change this file, shown next to the applicant e-mails on "How it works":
@@ -40,7 +51,8 @@ modules: [mastodon]
 
 services:
   # auth: moderator acts with the signed-in moderator's own token, so the
-  # instance's moderation log names the person. Only on the sign-in instance.
+  # instance's moderation log names the person. Only on a sign-in instance, and
+  # every role of its profile must be a role on that same instance.
   main:
     module: mastodon
     name: example.social
@@ -182,6 +194,18 @@ profiles:
     #   # escalation_role_ids: [5, 3]
     #   # lookup_token_env: APROVA_MAIN_DIGEST_TOKEN
     #   digest_hours: [9, 14, 20]           # digest DM at these hours only, if anything waits
+
+  # A profile for the sister instance (sign_in above): its own moderators,
+  # signed in there, decide with the primary's seniors. Its service uses a
+  # service token (auth: token), so the sign-in app there needs only "profile".
+  # sister:
+  #   name: sister.example
+  #   services: [sister]
+  #   approve: [Admin, Owner, "sister.example:Moderator", "sister.example:Admin", "sister.example:Owner"]
+  #   bulk_reject: [Admin, Owner, "sister.example:Admin", "sister.example:Owner"]
+  #   escalate_to: [Admin, Owner, "sister.example:Admin", "sister.example:Owner"]
+  #   mail:
+  #     from: "sister.example <aprova@example.social>"
 
   # A second profile, e.g. for a forge, with its own roles and services.
   # infra:
