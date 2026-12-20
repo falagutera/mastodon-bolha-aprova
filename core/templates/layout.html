@@ -15,7 +15,8 @@
   <nav class="toplinks" aria-label="{{.T.nav}}">
     {{if .Acct}}<span class="me"><span class="lbl">{{.T.team}}</span><strong>@{{.Acct}}</strong>{{if .Role}}<span class="badge">{{.Role}}</span>{{end}}</span>
     <a class="pill" href="/queue"{{if eq .Nav "queue"}} aria-current="page"{{end}}>{{.T.nav_queue}}</a>
-    <a class="pill" href="/audit"{{if eq .Nav "audit"}} aria-current="page"{{end}}>{{.T.nav_audit}}</a>{{end}}
+    <a class="pill" href="/audit"{{if eq .Nav "audit"}} aria-current="page"{{end}}>{{.T.nav_audit}}</a>
+    <a class="pill" href="/api-docs"{{if eq .Nav "api"}} aria-current="page"{{end}}>API</a>{{end}}
     <a class="pill" href="/release-notes"{{if eq .Nav "notes"}} aria-current="page"{{end}}>{{.T.nav_notes}}</a>
     {{if .Acct}}<form method="post" action="/logout" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}">

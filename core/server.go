@@ -6,6 +6,8 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	gapi "gitlab.gutocarvalho.net/open/gcn/goweb/api"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
 	"html/template"
 	"io/fs"
 	"log"
@@ -42,21 +44,22 @@ type service struct {
 }
 
 type Server struct {
-	cfg      *Config
-	db       *store
-	tmpl     *template.Template
-	client   *http.Client
-	services map[string]*service
-	order    []string // service ids, sorted
-	tokenBox *box
-	stateBox *box
-	checks   *checker
-	lookups  *lookup.Client
-	mailer   Mailer
-	inbox    Inbox
-	bounce   Inbox // the sender mailbox, read for delivery-status notifications
-	mm       *mattermost
-	now      func() time.Time // for tests; nil means time.Now
+	apiRouter *gapi.Router // the API's routes, for the contract test
+	cfg       *Config
+	db        *store
+	tmpl      *template.Template
+	client    *http.Client
+	services  map[string]*service
+	order     []string // service ids, sorted
+	tokenBox  *box
+	stateBox  *box
+	checks    *checker
+	lookups   *lookup.Client
+	mailer    Mailer
+	inbox     Inbox
+	bounce    Inbox // the sender mailbox, read for delivery-status notifications
+	mm        *mattermost
+	now       func() time.Time // for tests; nil means time.Now
 }
 
 // Options lets tests swap what reaches the outside.
@@ -180,7 +183,7 @@ func parseTemplates(loc *time.Location) (*template.Template, error) {
 	if loc == nil {
 		loc = time.UTC
 	}
-	return template.New("").Funcs(template.FuncMap{
+	t, err := template.New("").Funcs(template.FuncMap{
 		"when": func(t time.Time) string { return t.In(loc).Format("2006-01-02 15:04") },
 		"zone": func() string { return loc.String() },
 		"ago": func(m map[string]string, t time.Time) string {
@@ -211,7 +214,11 @@ func parseTemplates(loc *time.Location) (*template.Template, error) {
 			}
 			return key
 		},
-	}).ParseFS(templateFS, "templates/*.html")
+	}).Funcs(apidocs.Funcs).ParseFS(templateFS, "templates/*.html")
+	if err != nil {
+		return nil, err
+	}
+	return t.Parse(apidocs.Template) // the API page shared by every app (goweb apidocs)
 }
 
 func (s *Server) visibleProfiles(role string) []*Profile {
@@ -320,7 +327,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login", s.handleLogin)
 	mux.HandleFunc("GET /auth/callback", s.handleCallback)
 	mux.HandleFunc("POST /logout", s.action(s.handleLogout))
-	mux.HandleFunc("POST /api-token", s.action(s.handleAPIToken))
+	// the API page: public docs; signed in, the person's own tokens (auth.go handleAPIDocs)
+	mux.HandleFunc("GET /api-docs", func(w http.ResponseWriter, r *http.Request) {
+		sess, ok, failed := s.current(w, r)
+		if failed {
+			return
+		}
+		s.handleAPIDocs(w, r, sess, ok)
+	})
+	mux.HandleFunc("POST /api-docs", s.action(func(w http.ResponseWriter, r *http.Request, sess session) {
+		s.handleAPIDocs(w, r, sess, true)
+	}))
+	apidocs.Register(mux)
+	mux.HandleFunc("POST /api-token", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/api-docs", http.StatusSeeOther) // the old page, from bookmarks
+	})
 	mux.HandleFunc("POST /prefs", s.action(s.handlePrefs))
 	mux.HandleFunc("GET /queue", s.page(s.handleQueue))
 	mux.HandleFunc("GET /audit", s.page(s.handleAudit))
@@ -335,7 +356,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("POST /r/{service}/{id}/edit", s.action(s.handleEdit))
 	mux.HandleFunc("POST /bulk-reject", s.action(s.handleBulkReject))
-	s.apiRoutes(mux)
+	s.apiRouter = s.apiRoutes(mux)
 	return securityHeaders(mux)
 }
 
@@ -348,7 +369,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		// script-src/connect-src 'self' exist only for the bolha-bar the edge injects (/__bolha/bar.js
 		// and its services.json, same origin); the pages themselves carry no script.
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -388,6 +409,7 @@ type viewData struct {
 	// The API token page: the lifetimes to pick from, and when the token made expires.
 	TokenDays    []int
 	TokenExpires time.Time
+	APIPage      apidocs.Page // /api-docs
 }
 
 var flashes = []string{"prefs", "approved", "rejected", "reviewed", "escalated", "deescalated", "answered", "commented", "asked", "gone", "already", "bulk", "mail_failed", "no_mail", "edited"}

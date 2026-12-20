@@ -96,6 +96,14 @@ GRANT SELECT, INSERT ON comments, audit_log TO aprova;
 -- 0.3.0: authors fix their own comments. Only the text changes; the old text
 -- goes to the audit log, which stays append-only.
 ALTER TABLE comments ADD COLUMN IF NOT EXISTS edited_at timestamptz;
+
+-- 0.24.0: API tokens are sessions of kind 'api', with a name, so /api-docs lists and revokes
+-- a person's own tokens.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'web';
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created timestamptz NOT NULL DEFAULT now();
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_used timestamptz;
+CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account_id, kind);
 GRANT UPDATE (body, edited_at) ON comments TO aprova;
 
 -- 0.4.0: answers read from the reply-to mailbox. asked remembers each question

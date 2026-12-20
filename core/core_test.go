@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	gapi "gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -433,8 +434,7 @@ var apiTokenRe = regexp.MustCompile(`aprova_[A-Za-z0-9_-]+`)
 
 func (b *browser) apiToken() string {
 	b.t.Helper()
-	b.post("/api-token", url.Values{})
-	_, _, page := b.do(http.MethodPost, "/api-token", url.Values{"csrf": {b.csrf}, "days": {"1"}})
+	_, _, page := b.do(http.MethodPost, "/api-docs", url.Values{"csrf": {b.csrf}, "action": {"create"}, "name": {"test"}, "days": {"1"}})
 	tok := apiTokenRe.FindString(page)
 	if tok == "" {
 		b.t.Fatal("no API token on the page")
@@ -847,15 +847,15 @@ func TestOriginOfAPendingRequest(t *testing.T) {
 func TestAPITokenLifetime(t *testing.T) {
 	w := newWorld(t)
 	b := w.login("p1")
-	_, _, page := b.do(http.MethodPost, "/api-token", url.Values{"csrf": {b.csrf}})
+	_, _, page := b.do(http.MethodGet, "/api-docs", nil)
 	if apiTokenRe.MatchString(page) || !strings.Contains(page, `name="days" value="30"`) {
-		t.Fatal("the first step shows the lifetimes and makes no token")
+		t.Fatal("the page shows the lifetimes and makes no token")
 	}
-	_, _, page = b.do(http.MethodPost, "/api-token", url.Values{"csrf": {b.csrf}, "days": {"365"}})
+	_, _, page = b.do(http.MethodPost, "/api-docs", url.Values{"csrf": {b.csrf}, "action": {"create"}, "name": {"x"}, "days": {"365"}})
 	if apiTokenRe.MatchString(page) {
 		t.Error("a lifetime off the list made a token")
 	}
-	_, _, page = b.do(http.MethodPost, "/api-token", url.Values{"csrf": {b.csrf}, "days": {"30"}})
+	_, _, page = b.do(http.MethodPost, "/api-docs", url.Values{"csrf": {b.csrf}, "action": {"create"}, "name": {"x"}, "days": {"30"}})
 	tok := apiTokenRe.FindString(page)
 	if tok == "" {
 		t.Fatal("no token for 30 days")
@@ -895,5 +895,65 @@ func TestQueueCardsAndProfileButtons(t *testing.T) {
 	}
 	if _, _, page := w.login("p1").do(http.MethodGet, "/queue", nil); strings.Contains(page, `href="/queue?p=`) {
 		t.Error("one visible profile: no profile buttons")
+	}
+}
+
+// The API follows goweb's standard: the contract matches the routes, unknown paths answer a
+// JSON 404 behind the token, errors carry a message, answers carry the version, health.
+func TestAPIStandard(t *testing.T) {
+	w := newWorld(t)
+	if problems := gapi.CheckSpec(openapiDoc, w.srv.apiRouter.Routes()); len(problems) > 0 {
+		t.Fatalf("openapi.yaml and the routes differ:\n%s", strings.Join(problems, "\n"))
+	}
+	tok := w.login("p1").apiToken()
+	if status, out := api(t, w, "", http.MethodGet, "/api/v1/openapi.json", nil); status != http.StatusOK || out["openapi"] != "3.1.0" {
+		t.Errorf("spec: %d", status)
+	}
+	if status, out := api(t, w, "", http.MethodGet, "/api/v1/nope", nil); status != http.StatusUnauthorized || out["error"] != "missing_token" || out["message"] == "" {
+		t.Errorf("unknown path without token: %d %v", status, out)
+	}
+	if status, out := api(t, w, tok, http.MethodGet, "/api/v1/nope", nil); status != http.StatusNotFound || out["error"] != "not_found" {
+		t.Errorf("unknown path: %d %v", status, out)
+	}
+	if status, out := api(t, w, tok, http.MethodDelete, "/api/v1/me", nil); status != http.StatusMethodNotAllowed {
+		t.Errorf("wrong method: %d %v", status, out)
+	}
+	if status, out := api(t, w, tok, http.MethodGet, "/api/v1/health", nil); status != http.StatusOK || out["app"] != "aprova" || out["version"] != Version {
+		t.Errorf("health: %d %v", status, out)
+	}
+	if status, out := api(t, w, tok, http.MethodGet, "/api/v1/me", nil); status != http.StatusOK || out["version"] != Version {
+		t.Errorf("me: %d %v", status, out)
+	}
+}
+
+// /api-docs is public; signed in it lists the person's own tokens and revokes only those.
+func TestAPIDocsListsAndRevokesOwnTokens(t *testing.T) {
+	w := newWorld(t)
+	anon := &browser{t: t, w: w}
+	if _, _, page := anon.do(http.MethodGet, "/api-docs", nil); !strings.Contains(page, "/queue") || strings.Contains(page, `value="create"`) {
+		t.Fatal("public docs: missing routes, or a token form")
+	}
+	p1, p2 := w.login("p1"), w.login("p2")
+	tok1, tok2 := p1.apiToken(), p2.apiToken()
+	_, _, page := p1.do(http.MethodGet, "/api-docs", nil)
+	var id1 string
+	if err := w.srv.db.pool.QueryRow(context.Background(), `SELECT left(id_hash,16) FROM sessions WHERE id_hash=$1`, hashID(tok1)).Scan(&id1); err != nil {
+		t.Fatal(err)
+	}
+	var id2 string
+	w.srv.db.pool.QueryRow(context.Background(), `SELECT left(id_hash,16) FROM sessions WHERE id_hash=$1`, hashID(tok2)).Scan(&id2)
+	if !strings.Contains(page, `value="`+id1+`"`) || strings.Contains(page, id2) {
+		t.Fatal("the list shows someone else's token, or misses one's own")
+	}
+	p1.do(http.MethodPost, "/api-docs", url.Values{"csrf": {p1.csrf}, "action": {"revoke"}, "id": {id2}})
+	if status, _ := api(t, w, tok2, http.MethodGet, "/api/v1/me", nil); status != http.StatusOK {
+		t.Error("revoked another person's token")
+	}
+	p1.do(http.MethodPost, "/api-docs", url.Values{"csrf": {p1.csrf}, "action": {"revoke"}, "id": {id1}})
+	if status, _ := api(t, w, tok1, http.MethodGet, "/api/v1/me", nil); status != http.StatusUnauthorized {
+		t.Error("own token still works after revoke")
+	}
+	if status, _, _ := p1.do(http.MethodGet, "/queue", nil); status != http.StatusOK {
+		t.Error("revoking a token ended the browser session")
 	}
 }

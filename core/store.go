@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/url"
 	"slices"
@@ -62,13 +63,19 @@ type session struct {
 	TokenHash   string
 	CSRF        string
 	Expires     time.Time
+	Kind        string // web (a browser) or api (a token made on /api-docs)
+	Name        string // api: what the person called it
 }
 
 func (s *store) createSession(ctx context.Context, b *box, sess session) error {
 	sealed := b.seal([]byte(sess.Token), []byte(sess.IDHash))
-	_, err := s.pool.Exec(ctx, `INSERT INTO sessions (id_hash, account_id, acct, role, role_checked, token, token_hash, csrf, expires)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		sess.IDHash, sess.AccountID, sess.Acct, sess.Role, sess.RoleChecked, sealed, sess.TokenHash, sess.CSRF, sess.Expires)
+	kind := sess.Kind
+	if kind == "" {
+		kind = "web"
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO sessions (id_hash, account_id, acct, role, role_checked, token, token_hash, csrf, expires, kind, name)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		sess.IDHash, sess.AccountID, sess.Acct, sess.Role, sess.RoleChecked, sealed, sess.TokenHash, sess.CSRF, sess.Expires, kind, sess.Name)
 	return err
 }
 
@@ -94,6 +101,49 @@ func (s *store) session(ctx context.Context, b *box, idHash string) (session, er
 	}
 	sess.Token = string(token)
 	return sess, nil
+}
+
+// apiToken is one of a person's live API tokens, as /api-docs lists it.
+type apiToken struct {
+	ID       string // the first 16 characters of id_hash: shown and used to revoke
+	Name     string
+	Created  time.Time
+	Expires  time.Time
+	LastUsed time.Time
+}
+
+// maxAPITokens is how many live API tokens one person may hold.
+const maxAPITokens = 10
+
+func (s *store) apiTokens(ctx context.Context, accountID string) ([]apiToken, error) {
+	rows, err := s.pool.Query(ctx, `SELECT left(id_hash, 16), name, created, expires, coalesce(last_used, 'epoch')
+		FROM sessions WHERE account_id = $1 AND kind = 'api' AND expires > now() ORDER BY created DESC`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (apiToken, error) {
+		var t apiToken
+		err := r.Scan(&t.ID, &t.Name, &t.Created, &t.Expires, &t.LastUsed)
+		if t.LastUsed.Unix() == 0 {
+			t.LastUsed = time.Time{}
+		}
+		return t, err
+	})
+}
+
+// revokeAPIToken ends one of the person's own API tokens (never a browser session).
+func (s *store) revokeAPIToken(ctx context.Context, accountID, id string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE sessions SET expires = now() - interval '1 second'
+		WHERE account_id = $1 AND kind = 'api' AND left(id_hash, 16) = $2 AND expires > now()`, accountID, id)
+	return err
+}
+
+// touchAPIToken records a token's use, at most once a minute.
+func (s *store) touchAPIToken(ctx context.Context, idHash string) {
+	if _, err := s.pool.Exec(ctx, `UPDATE sessions SET last_used = now()
+		WHERE id_hash = $1 AND (last_used IS NULL OR last_used < now() - interval '1 minute')`, idHash); err != nil {
+		log.Printf("api token use: %v", err)
+	}
 }
 
 func (s *store) updateRole(ctx context.Context, idHash, role string) error {

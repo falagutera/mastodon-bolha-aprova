@@ -2,12 +2,18 @@ package core
 
 import (
 	"context"
+	"html/template"
+	"unicode"
+	"unicode/utf8"
+
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 	"io"
 	"log"
 	"net/http"
@@ -275,34 +281,91 @@ func (s *Server) recheck(ctx context.Context, sess session) (session, bool, erro
 // signing out on the instance, ends the token before then.
 var apiTokenDays = []int{1, 7, 14, 30}
 
-// handleAPIToken makes a token for the API: a new session of the same account,
-// with the same checks and the lifetime the moderator picked. Without a
-// lifetime it shows the choice and makes nothing. The instance's token never
-// leaves aprova.
-func (s *Server) handleAPIToken(w http.ResponseWriter, r *http.Request, sess session) {
-	v := s.view(r, sess, "token")
-	v.TokenDays = apiTokenDays
-	days, err := strconv.Atoi(r.PostFormValue("days"))
-	if err != nil || !slices.Contains(apiTokenDays, days) {
-		if r.PostFormValue("days") != "" {
-			v.Error = v.T["token_days_bad"]
+// handleAPIDocs is the API page (goweb apidocs, the same in every app), built from the
+// embedded contract: public, so someone with a token reads the docs again. Signed in, it
+// lists the person's API tokens; a POST (through action: CSRF, same site) makes one (a new
+// session of the same account, with the same checks and the lifetime picked) or revokes one.
+// The instance's token never leaves aprova.
+func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request, sess session, signedIn bool) {
+	v := s.view(r, sess, "api")
+	t := v.T
+	base := strings.TrimSuffix(s.cfg.BaseURL, "/")
+	p, err := apidocs.Build(openapiDoc, apidocs.Options{App: "aprova", Kicker: t["kicker"], Lede: t["api_lede"],
+		Warn: t["api_warn"], Rule: t["api_rule"], BaseURL: base, Lang: v.Lang,
+		Scopes: []apidocs.Def{{Name: "read", What: t["api_scope_read"]}, {Name: "requests:act", What: t["api_scope_act"]}},
+		Examples: []apidocs.Example{
+			{Title: t["token_ex_queue"], Code: "TOKEN=aprova_…   # " + t["api_from_vault"] + "\nAPI=" + base + "/api/v1\ncurl -s -H \"Authorization: Bearer $TOKEN\" $API/queue"},
+			{Title: t["token_ex_reject"], Code: "curl -s -X POST -H \"Authorization: Bearer $TOKEN\" -H \"Content-Type: application/json\" \\\n  -d '{\"verdict\": \"reject\", \"body\": \"" + t["token_ex_reason"] + "\"}' $API/requests/SERVICE/ID/review"},
+		}})
+	if err != nil {
+		log.Printf("api-docs: %v", err)
+		s.renderError(w, r, http.StatusInternalServerError, "unavailable")
+		return
+	}
+	tv := auth.WebTokenView{SignedIn: signedIn, Allowed: signedIn, Days: apiTokenDays, Max: maxAPITokens, LoginURL: "/login"}
+	if signedIn {
+		tv.CSRF = template.HTML(`<input type="hidden" name="csrf" value="` + template.HTMLEscapeString(sess.CSRF) + `">`)
+		if r.Method == http.MethodPost {
+			switch r.PostFormValue("action") {
+			case "create":
+				s.makeAPIToken(r, sess, &tv)
+			case "revoke":
+				if err := s.db.revokeAPIToken(r.Context(), sess.AccountID, r.PostFormValue("id")); err != nil {
+					log.Printf("api token revoke: %v", err)
+					tv.Error = "token_failed"
+				}
+			}
 		}
-		s.render(w, "token.html", http.StatusOK, v)
+		mine, err := s.db.apiTokens(r.Context(), sess.AccountID)
+		if err != nil {
+			log.Printf("api tokens: %v", err)
+			tv.Error = "token_failed"
+		}
+		for _, m := range mine {
+			tv.Mine = append(tv.Mine, auth.Token{ID: m.ID, Name: m.Name, Created: m.Created, Expires: m.Expires, LastUsed: m.LastUsed,
+				Scopes: []string{"read", "requests:act"}})
+		}
+	}
+	if tv.New != "" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	p.Tokens = tv
+	v.APIPage = p
+	s.render(w, "apidocs_page.html", http.StatusOK, v)
+}
+
+func (s *Server) makeAPIToken(r *http.Request, sess session, tv *auth.WebTokenView) {
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	days, err := strconv.Atoi(r.PostFormValue("days"))
+	switch {
+	case name == "" || utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, unicode.IsControl):
+		tv.Error = "token_name"
+		return
+	case err != nil || !slices.Contains(apiTokenDays, days):
+		tv.Error = "token_days"
+		return
+	}
+	if mine, err := s.db.apiTokens(r.Context(), sess.AccountID); err != nil {
+		tv.Error = "token_failed"
+		return
+	} else if len(mine) >= maxAPITokens {
+		tv.Error = "token_max"
 		return
 	}
 	id := randomToken()
 	// Keyed by the prefixed token, so the browser-cookie path (hashID of the raw
 	// cookie value) can never resolve to an API session and mint more tokens.
 	tok := session{IDHash: hashID(apiTokenPrefix + id), AccountID: sess.AccountID, Acct: sess.Acct, Role: sess.Role, RoleChecked: sess.RoleChecked,
-		Token: sess.Token, TokenHash: sess.TokenHash, CSRF: randomToken(), Expires: time.Now().Add(time.Duration(days) * 24 * time.Hour)}
+		Token: sess.Token, TokenHash: sess.TokenHash, CSRF: randomToken(), Expires: time.Now().Add(time.Duration(days) * 24 * time.Hour),
+		Kind: "api", Name: name}
 	if err := s.db.createSession(r.Context(), s.tokenBox, tok); err != nil {
 		log.Printf("api token: %v", err)
-		s.renderError(w, r, http.StatusServiceUnavailable, "unavailable")
+		tv.Error = "token_failed"
 		return
 	}
-	v.Message = apiTokenPrefix + id
-	v.TokenExpires = tok.Expires
-	s.render(w, "token.html", http.StatusOK, v)
+	log.Printf("api token made by %s: %s %q %dd", sess.Acct, tok.IDHash[:16], name, days)
+	tv.New = apiTokenPrefix + id
+	tv.NewToken = auth.Token{ID: tok.IDHash[:16], Name: name, Created: time.Now(), Expires: tok.Expires, Scopes: []string{"read", "requests:act"}}
 }
 
 // API tokens carry a prefix, so a Mastodon token sent by mistake is told apart.

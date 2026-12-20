@@ -1,0 +1,237 @@
+openapi: 3.1.0
+info:
+  title: aprova API
+  version: "1"
+  summary: The sign-up queue of the bolhaverse, as a moderator's panel sees it.
+  description: |
+    The JSON API of aprova (aprova.bolha.io), following goweb's API standard: everything under
+    /api/v1, JSON objects carrying `version`, one error body (`{"error": code, "message": text}`).
+
+    **Tokens only.** Send `Authorization: Bearer aprova_...`. A moderator makes a token on the
+    API page after signing in with their bolha.us account: 1 to 30 days. The token acts as them,
+    with their role, on the profiles their role sees; their role is checked again on every call,
+    and signing out on the instance or losing the role ends it. A browser cookie never
+    authenticates the API.
+
+    **Writes** run the same rules as the panel (votes, quorum, who decides, escalation): what your
+    role can't do on the page answers 403 here. A decision on bolha.us is made with your own
+    instance token, kept sealed by aprova; it never leaves aprova.
+servers:
+  - url: https://aprova.bolha.io
+security:
+  - bearer: []
+tags:
+  - name: account
+  - name: queue
+  - name: requests
+  - name: audit
+paths:
+  /api/v1/openapi.json:
+    get:
+      tags: [account]
+      summary: This document (public).
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/json: {}
+  /api/v1/health:
+    get:
+      tags: [account]
+      summary: Health in the standard format (check database).
+      responses:
+        "200": { description: ok or degraded, content: { application/json: { schema: { type: object } } } }
+        "503": { description: down, content: { application/json: { schema: { type: object } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/me:
+    get:
+      tags: [account]
+      summary: Your account, role, the profiles you see and the modules on.
+      responses:
+        "200":
+          description: Who the token acts as.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, acct, role, profiles, modules]
+                properties:
+                  version: { type: string }
+                  acct: { type: string }
+                  role: { type: string }
+                  profiles:
+                    type: [array, "null"]
+                    items: { type: object, properties: { id: { type: string }, name: { type: string } } }
+                  modules: { type: array, items: { type: string } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/queue:
+    get:
+      tags: [queue]
+      summary: Pending sign-ups, by profile and service.
+      responses:
+        "200":
+          description: The queue.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, profiles]
+                properties:
+                  version: { type: string }
+                  profiles: { type: [array, "null"], items: { $ref: "#/components/schemas/Profile" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/search:
+    get:
+      tags: [queue]
+      summary: Pending sign-ups with this e-mail.
+      parameters:
+        - { name: email, in: query, required: true, schema: { type: string, maxLength: 320 }, description: "the address, any case" }
+      responses:
+        "200":
+          description: Matches.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, requests]
+                properties:
+                  version: { type: string }
+                  requests: { type: [array, "null"], items: { $ref: "#/components/schemas/Item" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/requests/{service}/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Service"
+      - $ref: "#/components/parameters/ID"
+    get:
+      tags: [requests]
+      summary: "One request: checks, votes, discussion, lookups and what you can do."
+      responses:
+        "200": { description: The request., content: { application/json: { schema: { type: object } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/requests/{service}/{id}/{action}:
+    parameters:
+      - $ref: "#/components/parameters/Service"
+      - $ref: "#/components/parameters/ID"
+      - name: action
+        in: path
+        required: true
+        description: "review (a vote: verdict approve, reject or info), approve, reject (body = the reason, seen by the team only), escalate, deescalate, answer (to the applicant), comment"
+        schema: { type: string, enum: [review, approve, reject, escalate, deescalate, answer, comment] }
+    post:
+      tags: [requests]
+      summary: Vote, decide, escalate, answer or comment, as on the panel.
+      security:
+        - bearer: [requests:act]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                verdict: { type: string, enum: [approve, reject, info], description: "review only; reject and info need body (the reason, or the question e-mailed to the applicant)" }
+                body: { type: string, description: "reason, answer or comment" }
+      responses:
+        "200":
+          description: "result: reviewed, asked, approved, rejected, escalated, deescalated, commented, answered, already (decided before) or gone (no longer pending in the app)."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, result]
+                properties: { version: { type: string }, result: { type: string } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /api/v1/requests/{service}/{id}/comments/{comment}:
+    parameters:
+      - $ref: "#/components/parameters/Service"
+      - $ref: "#/components/parameters/ID"
+      - { name: comment, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [requests]
+      summary: Fix the text of your own comment.
+      security:
+        - bearer: [requests:act]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [body], properties: { body: { type: string } } }
+      responses:
+        "200": { description: edited, content: { application/json: { schema: { type: object } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/audit:
+    get:
+      tags: [audit]
+      summary: The last 300 decisions of the profiles you see.
+      responses:
+        "200":
+          description: The log.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, entries]
+                properties:
+                  version: { type: string }
+                  entries: { type: [array, "null"], items: { type: object } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    Service: { name: service, in: path, required: true, schema: { type: string }, description: "the service id, as in /queue" }
+    ID: { name: id, in: path, required: true, schema: { type: string }, description: "the request id on that service" }
+  schemas:
+    Problem:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, description: "missing_token, bad_token, not_found, forbidden, bad_json, too_long, reason_required..." }
+        message: { type: string }
+    Item:
+      type: object
+      properties:
+        service: { type: string }
+        id: { type: string }
+        username: { type: string }
+        email: { type: string }
+        reason: { type: string }
+        created: { type: string, format: date-time }
+        status: { type: string, description: "new, reviewing, ready, blocked, awaiting, escalated" }
+        approvals: { type: integer }
+        rejects: { type: integer }
+        needed: { type: integer }
+        stale: { type: boolean }
+        flags: { type: [array, "null"], items: { type: string } }
+        undeliverable: { type: boolean }
+    Profile:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        counts: { type: object, additionalProperties: { type: integer } }
+        services:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              error: { type: string }
+              can_bulk: { type: boolean }
+              items: { type: [array, "null"], items: { $ref: "#/components/schemas/Item" } }
+  responses:
+    BadRequest: { description: bad request, content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    Unauthorized: { description: "missing_token or bad_token", content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    Forbidden: { description: your role can't do that, content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    NotFound: { description: "not found, or in a profile you don't see", content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    Invalid: { description: "a form rule (reason_required...)", content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }

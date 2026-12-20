@@ -98,7 +98,7 @@ A change that weakens one of these is a bug, even if no test catches it yet.
    API goes through the same `act`/`buildRequest`; only moderation roles get in, and losing the role ends
    the session; instance tokens and cookies never authenticate the API. Guarded by `TestOnlyModerationRolesGetIn`,
    `TestAPIUsesTheSameRules`, `TestLosingTheRoleEndsTheSession`, `TestDescalateOnlyBySeniors`,
-   `TestAPITokenCannotBeReplayedAsABrowserSession`. Forms need CSRF and same-site (`action`; `TestActionsNeedCSRFAndSameSite`).
+   `TestAPITokenCannotBeReplayedAsABrowserSession`, `TestAPIDocsListsAndRevokesOwnTokens`. The API follows goweb's standard and its contract (`core/openapi.yaml`) changes with the routes (`TestAPIStandard`). Forms need CSRF and same-site (`action`; `TestActionsNeedCSRFAndSameSite`).
 7. **Quorum semantics.** Approval quorum with the last reviewer's token; one vote per person per round;
    a reject blocks; a conflict goes to `on_conflict`; failed required checks keep the quorum from approving;
    the reject quorum is the same `review.quorum` (default 2, a majority of three). Tests `TestQuorum…`, `TestRejectQuorum…`, `TestOneVotePerPerson`, `TestFailedChecksKeepTheQuorumFromApproving`.

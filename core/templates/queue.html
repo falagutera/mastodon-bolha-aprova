@@ -10,9 +10,8 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{if .DMOff}}<span>{{.T.dm_is_off}}</span> <input type="hidden" name="dm" value="on"> <button type="submit" class="link">{{.T.dm_turn_on}}</button>
     {{else}}<span>{{.T.dm_is_on}}</span> <input type="hidden" name="dm" value="off"> <button type="submit" class="link">{{.T.dm_turn_off}}</button>{{end}}
-  </form><span aria-hidden="true">·</span>{{end}}
-  <form method="post" action="/api-token" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="link">{{.T.nav_token}}</button></form>
-  <span aria-hidden="true">·</span> <a href="/how-it-works">{{.T.nav_rules}}</a>
+  </form> <span aria-hidden="true">·</span>{{end}}
+  <a href="/how-it-works">{{.T.nav_rules}}</a>
   {{if .TeamChat}}<span aria-hidden="true">·</span> <a href="{{.TeamChat}}" target="_blank" rel="noopener noreferrer">{{.T.nav_chat}} ↗</a>{{end}}
 </div>
 {{if gt (len .Tabs) 1}}<nav class="boxes" aria-label="{{.T.nav}}">

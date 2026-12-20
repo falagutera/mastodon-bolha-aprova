@@ -133,7 +133,7 @@ Everything the pages do is in the JSON API, under `/api/v1` on the panel's own a
 
 ### Getting a token
 
-Sign in to the panel and click **API token** in the menu. The page shows a token (`aprova_...`) once, with ready-to-use examples. Send it as `Authorization: Bearer aprova_...`.
+Open **API** in the menu (`/api-docs`): the page documents every route, always, signed in or not. Signed in, it makes a token (`aprova_...`, with a name you pick), shown once, and lists and revokes your own tokens. Send it as `Authorization: Bearer aprova_...`.
 
 The token is a session of the moderator who made it: same role, re-checked on the instance every minute, and it lasts 1, 7, 14 or 30 days, as the moderator picks when making it (the page shows the date). Signing out on the instance or losing the role ends it sooner. Tokens from the instance itself are refused, whatever app issued them, and cookies never authenticate the API. Make a new one when it expires; don't share it.
 
@@ -143,6 +143,8 @@ The API follows the same rules as the pages: you see only the profiles your role
 
 | | |
 |---|---|
+| `GET /api/v1/openapi.json` | The contract (OpenAPI 3.1), public; the page `/api-docs` shows it for people |
+| `GET /api/v1/health` | Health in goweb's standard format (database) |
 | `GET /api/v1/me` | Account, role, visible profiles, modules |
 | `GET /api/v1/queue` | Pending requests per profile and service, with counts by status |
 | `GET /api/v1/search?email=` | Pending requests with that e-mail, in every visible service |
@@ -171,7 +173,7 @@ A success answers `200` with `{"result": "..."}`: `reviewed`, `asked`, `approved
 
 ### Errors
 
-Errors come as `{"error": "code"}`:
+Errors come as `{"error": "code", "message": "..."}` (goweb's standard body; programs read `error`, the message is for people). Every answer carries `version`. An unknown path under `/api/` answers a JSON 404 (405 for a wrong method), behind the token too:
 
 | Status | Code | |
 |---|---|---|

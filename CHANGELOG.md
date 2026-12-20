@@ -3,6 +3,13 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.24.0 — 2026-12-20
+
+- **Apply `schema.sql` as the database owner before upgrading**: the sessions table gets `kind`, `name`, `created` and `last_used` (API tokens made before this version still work until they end, but don't show in the list).
+- **The API follows goweb's API standard**, without breaking clients: the contract at `/api/v1/openapi.json` (public, checked against the routes by a test), `GET /api/v1/health`, `version` in every answer, errors as `{"error", "message"}` with the same codes as before, and a JSON 404/405 for unknown paths under `/api/` (behind the token).
+- **The API page is `/api-docs`**, in the look every app shares (goweb apidocs): the docs are always there, signed in or not, so someone who already has a token can read them again; signed in, the same page makes (with a name), lists (made, ends, last use) and revokes your own tokens (1, 7, 14 or 30 days, up to 10 live). API is in the menu; `/api-token` redirects to it.
+- The look follows open/gcn/ui 0.4.1: the Ubuntu font of the Bolha UI, served by aprova itself (`font-src 'self'`).
+
 ## 0.23.0 — 2026-12-20
 
 - **"How it works" shows the e-mails the applicant gets.** Under each profile, a box per message (on sign-up, when we approve, when we reject) says whether it is sent and shows its subject and text as the config has them, with the template variables, plus the keys that change it (`profiles.<id>.mail.welcome_subject`, `…_body`) and, when it is off, the key that turns it on. A part left empty in the config shows aprova's built-in text, and says so.

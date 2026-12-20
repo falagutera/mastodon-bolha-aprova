@@ -63,7 +63,7 @@ func TestEveryPageRenders(t *testing.T) {
 			comments := v.Req.Comments
 			v.Req = rv
 			v.Req.Comments = comments
-			for _, page := range []string{"index.html", "queue.html", "request.html", "audit.html", "error.html", "token.html"} {
+			for _, page := range []string{"index.html", "queue.html", "request.html", "audit.html", "error.html", "apidocs_page.html"} {
 				var b bytes.Buffer
 				if err := tmpl.ExecuteTemplate(&b, page, v); err != nil {
 					t.Fatalf("%s %s: %v", lang, page, err)
@@ -260,9 +260,9 @@ func TestPagesFollowTheLook(t *testing.T) {
 			t.Errorf("index: missing %s", want)
 		}
 	}
-	for _, gone := range []string{"assets/artefatos.css", "assets/fonts"} {
+	for _, gone := range []string{"assets/artefatos.css"} {
 		if _, err := os.Stat(gone); err == nil {
-			t.Errorf("%s is back: the look uses style.css and system fonts", gone)
+			t.Errorf("%s is back: the look uses style.css (and its synced Ubuntu fonts)", gone)
 		}
 	}
 }

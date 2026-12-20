@@ -7,7 +7,9 @@ package core
 // leaves aprova.
 
 import (
+	"context"
 	"crypto/subtle"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"log"
@@ -17,7 +19,30 @@ import (
 	"unicode/utf8"
 
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
+	gapi "gitlab.gutocarvalho.net/open/gcn/goweb/api"
 )
+
+// The contract, served at /api/v1/openapi.json and held against the routes by
+// TestAPISpecMatchesRoutes (goweb docs/api-standard.md).
+//
+//go:embed openapi.yaml
+var openapiDoc []byte
+
+// apiMessages: the standard error body is {"error": code, "message": text}. The codes are
+// aprova's own and stay as they were (clients read them); the text is for people.
+var apiMessages = map[string]string{
+	"missing_token":    "send an aprova token: Authorization: Bearer aprova_...",
+	"bad_token":        "the token is unknown, expired, or its owner lost the role",
+	"unavailable":      "aprova's database or a service did not answer",
+	"instance":         "the instance did not answer the role check",
+	"not_found":        "no such request, or not in a profile you see",
+	"forbidden":        "your role can't do that here",
+	"unauthorized":     "the service refused aprova's token",
+	"bad_json":         "the body must be a JSON object with the fields in the document",
+	"too_long":         "the text is too long",
+	"email":            "email: one address, up to 320 characters",
+	"not_your_comment": "only the author edits a comment",
+}
 
 func (s *Server) apiSession(w http.ResponseWriter, r *http.Request) (session, bool) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -47,11 +72,16 @@ func (s *Server) apiSession(w http.ResponseWriter, r *http.Request) (session, bo
 		apiError(w, http.StatusUnauthorized, "bad_token")
 		return session{}, false
 	}
+	s.db.touchAPIToken(r.Context(), sess.IDHash) // "last use" on /api-docs
 	return sess, true
 }
 
 func apiError(w http.ResponseWriter, status int, code string) {
-	writeJSON(w, status, map[string]string{"error": code})
+	msg := apiMessages[code]
+	if msg == "" {
+		msg = strings.ReplaceAll(code, "_", " ") // a form error (reason_required...): its code says it
+	}
+	gapi.Error(w, status, code, msg)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -76,15 +106,26 @@ func (s *Server) api(next authed) http.HandlerFunc {
 	}
 }
 
-func (s *Server) apiRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/me", s.api(func(w http.ResponseWriter, r *http.Request, sess session) {
+// apiRouter: the routes on goweb's gapi.Router (unknown paths under /api/ answer a JSON 404 or
+// 405, behind the token too), the public contract and the standard health.
+func (s *Server) apiRoutes(mux *http.ServeMux) *gapi.Router {
+	guard := func(h http.Handler) http.Handler {
+		return s.api(func(w http.ResponseWriter, r *http.Request, _ session) { h.ServeHTTP(w, r) })
+	}
+	rt := gapi.NewRouter(mux, guard)
+	if err := rt.ServeSpec(openapiDoc); err != nil {
+		panic(err) // the embedded document is checked by the tests
+	}
+	handle := func(pattern string, h authed) { rt.Handle(pattern, s.api(h)) }
+	handle("GET /health", func(w http.ResponseWriter, r *http.Request, _ session) { s.apiHealth(w, r) })
+	handle("GET /me", func(w http.ResponseWriter, r *http.Request, sess session) {
 		var ps []map[string]string
 		for _, p := range s.visibleProfiles(sess.Role) {
 			ps = append(ps, map[string]string{"id": p.id, "name": p.Name})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"acct": sess.Acct, "role": sess.Role, "profiles": ps, "modules": s.cfg.Enabled()})
-	}))
-	mux.HandleFunc("GET /api/v1/queue", s.api(func(w http.ResponseWriter, r *http.Request, sess session) {
+		writeJSON(w, http.StatusOK, map[string]any{"version": Version, "acct": sess.Acct, "role": sess.Role, "profiles": ps, "modules": s.cfg.Enabled()})
+	})
+	handle("GET /queue", func(w http.ResponseWriter, r *http.Request, sess session) {
 		var out []profileView
 		for _, p := range s.visibleProfiles(sess.Role) {
 			pv := profileView{ID: p.id, Name: p.Name, Counts: map[string]int{}}
@@ -97,10 +138,10 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 			}
 			out = append(out, pv)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"profiles": out})
-	}))
+		writeJSON(w, http.StatusOK, map[string]any{"version": Version, "profiles": out})
+	})
 	// search finds pending requests by e-mail, for the help desk's link to aprova.
-	mux.HandleFunc("GET /api/v1/search", s.api(func(w http.ResponseWriter, r *http.Request, sess session) {
+	handle("GET /search", func(w http.ResponseWriter, r *http.Request, sess session) {
 		email := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("email")))
 		if email == "" || !strings.Contains(email, "@") || len(email) > 320 {
 			apiError(w, http.StatusBadRequest, "email")
@@ -116,9 +157,9 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 				}
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"requests": found})
-	}))
-	mux.HandleFunc("GET /api/v1/requests/{service}/{id}", s.api(func(w http.ResponseWriter, r *http.Request, sess session) {
+		writeJSON(w, http.StatusOK, map[string]any{"version": Version, "requests": found})
+	})
+	handle("GET /requests/{service}/{id}", func(w http.ResponseWriter, r *http.Request, sess session) {
 		svc, ok := s.services[r.PathValue("service")]
 		if !ok || !svc.profile.canView(sess.Role) {
 			apiError(w, http.StatusNotFound, "not_found")
@@ -129,8 +170,8 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, http.StatusOK, rv)
-	}))
-	mux.HandleFunc("POST /api/v1/requests/{service}/{id}/{action}", s.api(func(w http.ResponseWriter, r *http.Request, sess session) {
+	})
+	handle("POST /requests/{service}/{id}/{action}", func(w http.ResponseWriter, r *http.Request, sess session) {
 		svc, ok := s.services[r.PathValue("service")]
 		if !ok || !svc.profile.canView(sess.Role) {
 			apiError(w, http.StatusNotFound, "not_found")
@@ -162,10 +203,10 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 			apiError(w, http.StatusUnprocessableEntity, out.formError)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"result": out.done})
-	}))
+		writeJSON(w, http.StatusOK, map[string]string{"version": Version, "result": out.done})
+	})
 	// Fix the text of one's own comment: {"body": "..."}.
-	mux.HandleFunc("PATCH /api/v1/requests/{service}/{id}/comments/{comment}", s.api(func(w http.ResponseWriter, r *http.Request, sess session) {
+	handle("PATCH /requests/{service}/{id}/comments/{comment}", func(w http.ResponseWriter, r *http.Request, sess session) {
 		svc, ok := s.services[r.PathValue("service")]
 		if !ok || !svc.profile.canView(sess.Role) {
 			apiError(w, http.StatusNotFound, "not_found")
@@ -194,9 +235,9 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 			apiError(w, http.StatusUnprocessableEntity, formErr)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"result": "edited"})
-	}))
-	mux.HandleFunc("GET /api/v1/audit", s.api(func(w http.ResponseWriter, r *http.Request, sess session) {
+		writeJSON(w, http.StatusOK, map[string]string{"version": Version, "result": "edited"})
+	})
+	handle("GET /audit", func(w http.ResponseWriter, r *http.Request, sess session) {
 		var ids []string
 		for _, p := range s.visibleProfiles(sess.Role) {
 			ids = append(ids, p.id)
@@ -205,8 +246,9 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 		if s.apiFailed(w, err) {
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"entries": list})
-	}))
+		writeJSON(w, http.StatusOK, map[string]any{"version": Version, "entries": list})
+	})
+	return rt
 }
 
 var actions = []string{"review", "approve", "reject", "escalate", "deescalate", "answer", "comment"}
@@ -235,4 +277,17 @@ func (s *Server) apiFailed(w http.ResponseWriter, err error) bool {
 		apiError(w, http.StatusServiceUnavailable, "unavailable")
 	}
 	return true
+}
+
+// apiHealth: the standard health. database: aprova's PostgreSQL.
+func (s *Server) apiHealth(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	h := gapi.Health{App: "aprova", Version: Version, Checks: map[string]gapi.Check{}}
+	if err := s.db.pool.Ping(ctx); err != nil {
+		h.Checks["database"] = gapi.Check{Status: gapi.StatusDown, Detail: "unreachable"}
+	} else {
+		h.Checks["database"] = gapi.Check{Status: gapi.StatusOK, At: gapi.Time(time.Now())}
+	}
+	gapi.WriteHealth(w, h)
 }
