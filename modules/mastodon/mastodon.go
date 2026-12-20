@@ -24,7 +24,9 @@ import (
 func init() { module.Register("mastodon", New) }
 
 var (
-	idPattern = regexp.MustCompile(`^[0-9]{1,24}$`)
+	// A request id: the numeric account id, canonical (no leading zero). Rails reads "0123" as
+	// 123, while aprova keys a request by the string, so an alias would get state of its own.
+	idPattern = regexp.MustCompile(`^[1-9][0-9]{0,23}$`)
 	nextLink  = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)
 )
 

@@ -36,8 +36,11 @@ const (
 )
 
 // ID is what a request id may look like on the wire: it ends up in paths and
-// in arguments to the app's own tools.
-var ID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+// in arguments to the app's own tools. A number is canonical (no leading zero), and an id that
+// starts with a digit is all digits: the recipes cast with (int) and int(), which read "0123"
+// as 123 (and PHP reads "12abc" as 12), while aprova keys a request by the string, so an
+// alias would get state of its own.
+var ID = regexp.MustCompile(`^(?:[1-9][0-9]{0,63}|[A-Za-z_-][A-Za-z0-9_-]{0,63})$`)
 
 type Request struct {
 	ID       string    `json:"id"`

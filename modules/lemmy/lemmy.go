@@ -36,7 +36,9 @@ const (
 )
 
 // The request id is the applicant's person id, so one call finds it.
-var idPattern = regexp.MustCompile(`^[0-9]{1,18}$`)
+// idPattern is a request id: the numeric id, canonical (no leading zero). The app reads "0123"
+// as 123, while aprova keys a request by the string, so an alias would get state of its own.
+var idPattern = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 
 type lemmy struct {
 	base   string

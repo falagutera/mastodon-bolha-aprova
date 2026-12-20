@@ -103,7 +103,8 @@ func Run(t *testing.T, setup Setup) {
 	t.Run("bad ids never reach the app", func(t *testing.T) {
 		m, f, a := setup(t)
 		before := f.Requests()
-		for _, id := range []string{"", "../admin", "1/approve", "1;2", "1?x=y", "%2e%2e", "１２"} {
+		// "0123" is account 123 to most apps: an alias that would get state of its own in aprova.
+		for _, id := range []string{"", "../admin", "1/approve", "1;2", "1?x=y", "%2e%2e", "１２", "0", "00", "0123"} {
 			if _, pending, err := m.Get(ctx, a, id); pending || err != nil {
 				t.Errorf("get %q: %v %v", id, pending, err)
 			}

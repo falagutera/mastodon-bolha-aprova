@@ -97,9 +97,30 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, sess sess
 
 var errNotFound = errors.New("not found")
 
+// getRequest reads a request from the app for an id from a URL or a form. A pending account
+// whose id is not that one (the app read an alias, e.g. "0123" as 123) counts as not found:
+// aprova keys a request's state by the id, so an alias would get rounds, votes and an
+// escalation of its own. The modules already refuse such ids; this holds whatever they let by.
+func (s *Server) getRequest(ctx context.Context, sess session, svc *service, id string) (module.Request, bool, error) {
+	q, pending, err := svc.mod.Get(ctx, actorFor(sess, svc), id)
+	if err != nil {
+		return module.Request{}, false, err
+	}
+	if pending && q.ID != id {
+		log.Printf("%s: the app answered %q for request %q; ignored", svc.id, q.ID, id)
+		return module.Request{}, false, errAlias
+	}
+	return q, pending, nil
+}
+
+var errAlias = errors.New("the app answered for another request")
+
 // buildRequest is everything known about one request, for the page and the API.
 func (s *Server) buildRequest(ctx context.Context, sess session, svc *service, id, dateFormat string) (requestView, error) {
-	q, pending, err := svc.mod.Get(ctx, actorFor(sess, svc), id)
+	q, pending, err := s.getRequest(ctx, sess, svc, id)
+	if errors.Is(err, errAlias) {
+		return requestView{}, errNotFound
+	}
 	if err != nil {
 		return requestView{}, err
 	}
@@ -265,7 +286,10 @@ func (s *Server) act(ctx context.Context, sess session, svc *service, id, kind, 
 	if !svc.profile.canReview(sess.Role) && !svc.profile.canBulkReject(sess.Role) {
 		return outcome{}, errForbidden
 	}
-	q, pending, err := svc.mod.Get(ctx, actorFor(sess, svc), id)
+	q, pending, err := s.getRequest(ctx, sess, svc, id)
+	if errors.Is(err, errAlias) {
+		return outcome{done: "gone"}, nil // nothing marked: the alias is no request of aprova's
+	}
 	if err != nil {
 		return outcome{}, err
 	}
@@ -714,10 +738,12 @@ func (s *Server) handleBulkReject(w http.ResponseWriter, r *http.Request, sess s
 	if len(ids) > 100 {
 		ids = ids[:100]
 	}
-	actor := actorFor(sess, svc)
 	failed := 0
 	for _, id := range ids {
-		q, pending, err := svc.mod.Get(r.Context(), actor, id)
+		q, pending, err := s.getRequest(r.Context(), sess, svc, id)
+		if errors.Is(err, errAlias) {
+			continue
+		}
 		if err != nil {
 			log.Printf("bulk reject %s: %v", id, err)
 			failed++
