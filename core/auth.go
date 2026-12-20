@@ -279,7 +279,9 @@ func (s *Server) recheck(ctx context.Context, sess session) (session, bool, erro
 
 // apiTokenDays are the lifetimes a moderator may pick for an API token. The
 // role is still checked against the instance every minute, so losing it, or
-// signing out on the instance, ends the token before then.
+// revoking aprova under the instance's authorized apps, ends the token before
+// then. Signing out of the instance's web pages does not: that ends the browser's
+// own token there, not aprova's.
 var apiTokenDays = []int{1, 7, 14, 30}
 
 // handleAPIDocs is the API page (goweb apidocs, the same in every app), built from the

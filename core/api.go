@@ -1,10 +1,10 @@
 package core
 
 // The JSON API. The pages and the API share every rule: both end in act and
-// buildRequest. API clients authenticate with an aprova token made on the
-// "API token" page (Authorization: Bearer aprova_...). It is a session of the
-// moderator, with the same lifetime and role checks; the instance's token never
-// leaves aprova.
+// buildRequest. API clients authenticate with an aprova token made on
+// /api-docs (Authorization: Bearer aprova_...). It is a session of the
+// moderator, with the same role checks, that always reads and acts only with
+// requests:act; the instance's token never leaves aprova.
 
 import (
 	"context"
