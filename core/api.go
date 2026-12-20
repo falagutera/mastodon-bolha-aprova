@@ -137,7 +137,11 @@ func (s *Server) apiRoutes(mux *http.ServeMux) *gapi.Router {
 		for _, p := range s.visibleProfiles(sess.Role) {
 			ps = append(ps, map[string]string{"id": p.id, "name": p.Name})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"version": Version, "acct": sess.Acct, "role": sess.Role, "profiles": ps, "modules": s.cfg.Enabled()})
+		inst := ""
+		if si := s.cfg.signInByKey(sess.Who.Inst); si != nil {
+			inst = si.host
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"version": Version, "acct": sess.Acct, "role": sess.Role, "instance": inst, "profiles": ps, "modules": s.cfg.Enabled()})
 	})
 	handle("GET /queue", func(w http.ResponseWriter, r *http.Request, sess session) {
 		var out []profileView

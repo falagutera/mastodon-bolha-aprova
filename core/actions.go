@@ -165,14 +165,14 @@ func (s *Server) buildRequest(ctx context.Context, sess session, svc *service, i
 	canWrite := svc.profile.canReview(sess.Role) || svc.profile.canBulkReject(sess.Role)
 	for i := range rv.Comments {
 		c := &rv.Comments[i]
-		c.Mine = canWrite && c.AuthorID == sess.AccountID && slices.Contains(editableKinds, c.Kind)
+		c.Mine = canWrite && c.By == sess.Who && slices.Contains(editableKinds, c.Kind)
 	}
 	p := svc.profile
 	rv.Tally = p.count(st.Escalated, reviews, rv.Checks)
 	for _, rr := range reviews {
 		counts := rr.Verdict == verdictApprove && p.canReview(rr.ReviewerRole) && (!st.Escalated || hasRole(rr.ReviewerRole, p.EscalateTo))
 		rv.Reviews = append(rv.Reviews, reviewView{Acct: rr.ReviewerAcct, Role: rr.ReviewerRole, Verdict: rr.Verdict, Counts: counts})
-		if rr.ReviewerID == sess.AccountID {
+		if rr.Reviewer == sess.Who {
 			rv.MyVote = rr.Verdict
 		}
 	}
@@ -180,7 +180,7 @@ func (s *Server) buildRequest(ctx context.Context, sess session, svc *service, i
 	rv.CanDecide = rv.Pending && p.canDecide(sess.Role, st.Escalated)
 	rv.CanDeescalate = rv.Pending && st.Escalated && p.canDeescalate(sess.Role)
 	mine := func(verdict string) tally {
-		v := append(slices.Clone(reviews), review{ReviewerID: sess.AccountID, ReviewerRole: sess.Role, Verdict: verdict})
+		v := append(slices.Clone(reviews), review{Reviewer: sess.Who, ReviewerRole: sess.Role, Verdict: verdict})
 		return p.count(st.Escalated, latest(v), rv.Checks)
 	}
 	eligible := !st.Escalated || hasRole(sess.Role, p.EscalateTo)
@@ -197,11 +197,11 @@ func (s *Server) buildRequest(ctx context.Context, sess session, svc *service, i
 func latest(rs []review) []review {
 	last := map[string]int{}
 	for i, r := range rs {
-		last[r.ReviewerID] = i
+		last[r.Reviewer.mapKey()] = i
 	}
 	var out []review
 	for i, r := range rs {
-		if last[r.ReviewerID] == i {
+		if last[r.Reviewer.mapKey()] == i {
 			out = append(out, r)
 		}
 	}
@@ -356,7 +356,7 @@ func (s *Server) editComment(ctx context.Context, sess session, svc *service, id
 	if body == "" {
 		return "empty", nil
 	}
-	e := auditEntry{ActorID: sess.AccountID, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id, RequestID: id, Via: sess.via()}
+	e := auditEntry{Actor: sess.Who, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id, RequestID: id, Via: sess.via()}
 	return "", s.db.editComment(ctx, e, cid, body)
 }
 
@@ -393,7 +393,7 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 	p := svc.profile
 	fail := func(key string) (outcome, error) { return outcome{formError: key}, errFailed }
 	entry := func(action, detail, result string) auditEntry {
-		return auditEntry{ActorID: sess.AccountID, ActorAcct: sess.Acct, Profile: p.id, Service: svc.id, RequestID: st.RequestID,
+		return auditEntry{Actor: sess.Who, ActorAcct: sess.Acct, Profile: p.id, Service: svc.id, RequestID: st.RequestID,
 			Username: q.Username, Action: action, Detail: detail, Result: result, Via: sess.via()}
 	}
 	switch kind {
@@ -404,7 +404,7 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 		if body == "" {
 			return fail("empty")
 		}
-		return outcome{done: "commented"}, addComment(ctx, tx, st, sess.AccountID, sess.Acct, kindComment, body)
+		return outcome{done: "commented"}, addComment(ctx, tx, st, sess.Who, sess.Acct, kindComment, body)
 
 	case "review":
 		if !p.canReview(sess.Role) {
@@ -438,16 +438,16 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 			if err := setAwaiting(ctx, tx, st, true); err != nil {
 				return outcome{}, err
 			}
-			if err := addComment(ctx, tx, st, sess.AccountID, sess.Acct, kindInfoQuestion, body); err != nil {
+			if err := addComment(ctx, tx, st, sess.Who, sess.Acct, kindInfoQuestion, body); err != nil {
 				return outcome{}, err
 			}
 			out.done = "asked"
 		} else if body != "" {
-			if err := addComment(ctx, tx, st, sess.AccountID, sess.Acct, kindReview+"_"+verdict, body); err != nil {
+			if err := addComment(ctx, tx, st, sess.Who, sess.Acct, kindReview+"_"+verdict, body); err != nil {
 				return outcome{}, err
 			}
 		}
-		if err := putReview(ctx, tx, st, review{ReviewerID: sess.AccountID, ReviewerAcct: sess.Acct, ReviewerRole: sess.Role, Verdict: verdict}); err != nil {
+		if err := putReview(ctx, tx, st, review{Reviewer: sess.Who, ReviewerAcct: sess.Acct, ReviewerRole: sess.Role, Verdict: verdict}); err != nil {
 			return outcome{}, err
 		}
 		if err := audit(ctx, tx, entry("review_"+verdict, "", "ok")); err != nil {
@@ -463,7 +463,7 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 			if err := setEscalated(ctx, tx, st, true); err != nil {
 				return outcome{}, err
 			}
-			if err := addComment(ctx, tx, st, "", "", kindSystem, "conflict"); err != nil {
+			if err := addComment(ctx, tx, st, ident{}, "", kindSystem, "conflict"); err != nil {
 				return outcome{}, err
 			}
 			if err := audit(ctx, tx, entry("escalate_conflict", "", "ok")); err != nil {
@@ -522,7 +522,7 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 			return fail("note_required")
 		}
 		if body != "" {
-			if err := addComment(ctx, tx, st, sess.AccountID, sess.Acct, kindApproveNote, body); err != nil {
+			if err := addComment(ctx, tx, st, sess.Who, sess.Acct, kindApproveNote, body); err != nil {
 				return outcome{}, err
 			}
 		}
@@ -560,7 +560,7 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 		if err := setEscalated(ctx, tx, st, true); err != nil {
 			return outcome{}, err
 		}
-		if err := addComment(ctx, tx, st, sess.AccountID, sess.Acct, kindEscalate, body); err != nil {
+		if err := addComment(ctx, tx, st, sess.Who, sess.Acct, kindEscalate, body); err != nil {
 			return outcome{}, err
 		}
 		return outcome{done: "escalated", notify: "escalated"}, audit(ctx, tx, entry("escalate", "", "ok"))
@@ -572,7 +572,7 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 		if err := setEscalated(ctx, tx, st, false); err != nil {
 			return outcome{}, err
 		}
-		if err := addComment(ctx, tx, st, sess.AccountID, sess.Acct, kindDeescalate, body); err != nil {
+		if err := addComment(ctx, tx, st, sess.Who, sess.Acct, kindDeescalate, body); err != nil {
 			return outcome{}, err
 		}
 		return outcome{done: "deescalated"}, audit(ctx, tx, entry("deescalate", "", "ok"))
@@ -588,7 +588,7 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 		if body == "" {
 			return fail("empty")
 		}
-		if err := addComment(ctx, tx, st, sess.AccountID, sess.Acct, kindInfoAnswer, body); err != nil {
+		if err := addComment(ctx, tx, st, sess.Who, sess.Acct, kindInfoAnswer, body); err != nil {
 			return outcome{}, err
 		}
 		if err := setAwaiting(ctx, tx, st, false); err != nil {
@@ -609,7 +609,7 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 // "reject_quorum" when a reject quorum rejected on its own.
 func (s *Server) reject(ctx context.Context, tx pgx.Tx, sess session, svc *service, st reqState, q module.Request, reason, action string,
 	entry func(string, string, string) auditEntry) (outcome, error) {
-	if err := addComment(ctx, tx, st, sess.AccountID, sess.Acct, kindRejectReason, reason); err != nil {
+	if err := addComment(ctx, tx, st, sess.Who, sess.Acct, kindRejectReason, reason); err != nil {
 		return outcome{}, err
 	}
 	res, err := s.execute(ctx, tx, svc, sess, st, "reject")
@@ -716,7 +716,7 @@ func (s *Server) sendQuestion(ctx context.Context, sess session, svc *service, q
 				AND NOT EXISTS (SELECT 1 FROM asked WHERE service = $1 AND request_id = $2 AND at > $3)`, svc.id, q.ID, at, out.askedSince)
 		}
 		if err == nil {
-			err = audit(ctx, tx, auditEntry{ActorID: sess.AccountID, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id,
+			err = audit(ctx, tx, auditEntry{Actor: sess.Who, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id,
 				RequestID: q.ID, Username: q.Username, Action: "info_mail", Result: "failed", Via: sess.via()})
 		}
 		if err == nil {
@@ -749,7 +749,7 @@ func (s *Server) after(ctx context.Context, sess session, svc *service, q module
 				out.done = "mail_failed"
 			}
 		}
-		s.auditAlone(ctx, auditEntry{ActorID: sess.AccountID, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id,
+		s.auditAlone(ctx, auditEntry{Actor: sess.Who, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id,
 			RequestID: q.ID, Username: q.Username, Action: out.mailKind + "_mail", Result: result, Via: sess.via()})
 	}
 	if out.notify != "" {
@@ -825,7 +825,7 @@ func (s *Server) handleBulkReject(w http.ResponseWriter, r *http.Request, sess s
 				return nil
 			}
 			entry := func(action, detail, result string) auditEntry {
-				return auditEntry{ActorID: sess.AccountID, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id, RequestID: id,
+				return auditEntry{Actor: sess.Who, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id, RequestID: id,
 					Username: q.Username, Action: "bulk_" + action, Detail: detail, Result: result}
 			}
 			var err error

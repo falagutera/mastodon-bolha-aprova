@@ -71,7 +71,7 @@ func TestTrustedProxiesSetting(t *testing.T) {
 	if _, err := ParseConfig([]byte(conf), testEnv(map[string]string{"T_HOOK": "https://hook.example", "APROVA_TRUSTED_PROXIES": "not-an-ip"})); err == nil || !strings.Contains(err.Error(), "APROVA_TRUSTED_PROXIES") {
 		t.Errorf("bad proxies: %v", err)
 	}
-	c, err := ParseConfig([]byte(conf), testEnv(map[string]string{"T_HOOK": "https://hook.example", "APROVA_TRUSTED_PROXIES": "10.42.0.0/16, 127.0.0.1"}))
+	c, err := ParseConfig([]byte(conf), testEnv(map[string]string{"T_HOOK": "https://hook.example", "APROVA_TRUSTED_PROXIES": "10.42.0.0/16, 127.0.0.1", "APROVA_DB_HOST": "db.invalid"}))
 	if err != nil || len(c.trustedProxies) != 2 {
 		t.Errorf("proxies: %v %v", c, err)
 	}

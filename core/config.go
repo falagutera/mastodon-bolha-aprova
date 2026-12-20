@@ -22,7 +22,11 @@ import (
 
 // Config is the YAML file plus secrets from the environment.
 type Config struct {
-	Instance string                    `yaml:"instance"` // sign-in instance (Mastodon)
+	Instance string `yaml:"instance"` // the primary sign-in instance (Mastodon)
+	// SignIn lists more Mastodon instances people may sign in with, each with its own
+	// OAuth app. Their roles count only where a profile names them qualified, as
+	// "host:Role"; bare role names are roles on the primary instance.
+	SignIn   []*SignIn                 `yaml:"sign_in"`
 	BaseURL  string                    `yaml:"base_url"`
 	Lang     string                    `yaml:"lang"`
 	Modules  []string                  `yaml:"modules"`
@@ -65,6 +69,7 @@ type Config struct {
 	SMTPTLS        string
 	Listen         string
 	instanceHost   string
+	signIns        []*SignIn // the primary first, then sign_in in order
 	enabled        []string
 	serviceProfile map[string]string
 }
@@ -84,7 +89,29 @@ type ServiceConfig struct {
 	ActTokenEnv string `yaml:"act_token_env"`
 
 	token, digestToken, actToken string
+	// signIn is the sign-in instance an auth: moderator service is on: only people
+	// signed in there have a token it takes.
+	signIn *SignIn
 }
+
+// SignIn is one Mastodon instance people sign in with. The primary comes from
+// instance and APROVA_CLIENT_ID / APROVA_CLIENT_SECRET; the others from sign_in.
+type SignIn struct {
+	URL             string `yaml:"url"`
+	Name            string `yaml:"name"` // on the sign-in button; default the host
+	ClientIDEnv     string `yaml:"client_id_env"`
+	ClientSecretEnv string `yaml:"client_secret_env"`
+
+	// key is how aprova stores the instance with an identity and qualifies its
+	// roles: "" for the primary (so rows from before 0.26 are the primary's), the
+	// host (with the port, if any) for the others.
+	key                    string
+	host                   string
+	clientID, clientSecret string
+}
+
+// Host is the instance's host name, as /login?instance= takes it.
+func (si *SignIn) Host() string { return si.host }
 
 // publicURL is the address people use: public_url, or url when that is public.
 func (c ServiceConfig) publicURL() string {
@@ -95,7 +122,8 @@ func (c ServiceConfig) publicURL() string {
 }
 
 // Profile groups services and says who may do what. Roles are role names on
-// the sign-in instance.
+// the primary sign-in instance, or "host:Role" for a role on another sign-in
+// instance (validate turns them into role keys, see roleKey).
 type Profile struct {
 	Name       string       `yaml:"name"`
 	Services   []string     `yaml:"services"`
@@ -254,7 +282,7 @@ func (c *Config) validate(getenv func(string) string) error {
 	if !ok {
 		return errors.New("config: instance must be an https URL like https://example.social")
 	}
-	c.instanceHost = u.Host
+	c.instanceHost = strings.ToLower(u.Host)
 	if _, ok := httpsURL(c.BaseURL); !ok {
 		return errors.New("config: base_url must be an https URL")
 	}
@@ -268,6 +296,9 @@ func (c *Config) validate(getenv func(string) string) error {
 		return errors.New("APROVA_ENCRYPTION_KEY must have at least 32 characters")
 	case c.DBHost == "" || c.DBPassword == "":
 		return errors.New("APROVA_DB_HOST and APROVA_DB_PASSWORD are required")
+	}
+	if err := c.validateSignIn(getenv); err != nil {
+		return err
 	}
 	if c.SMTPTLS != "starttls" && c.SMTPTLS != "tls" {
 		return errors.New("APROVA_SMTP_TLS must be starttls or tls")
@@ -325,9 +356,11 @@ func (c *Config) validate(getenv func(string) string) error {
 		}
 		switch s.Auth {
 		case "moderator":
-			// The moderator's token is from the sign-in instance only.
-			if su.Host != c.instanceHost {
-				return fmt.Errorf("config: service %s: auth moderator only works on the sign-in instance %s", id, c.instanceHost)
+			// The moderator's own token acts, so the service must be on a sign-in
+			// instance, and only people signed in there can use it (see the profile check).
+			s.signIn = c.signInByHost(su.Host)
+			if s.signIn == nil {
+				return fmt.Errorf("config: service %s: auth moderator only works on a sign-in instance (%s)", id, strings.Join(c.signInHosts(), ", "))
 			}
 			if s.DigestTokenEnv != "" {
 				s.digestToken = getenv(s.DigestTokenEnv)
@@ -370,6 +403,15 @@ func (c *Config) validate(getenv func(string) string) error {
 		if len(p.Services) == 0 || len(p.Approve) == 0 || len(p.EscalateTo) == 0 {
 			return fmt.Errorf("config: profile %s needs services, approve and escalate_to", id)
 		}
+		for _, list := range []*[]string{&p.Approve, &p.BulkReject, &p.EscalateTo} {
+			for i, r := range *list {
+				k, err := c.parseRole(r)
+				if err != nil {
+					return fmt.Errorf("config: profile %s: %w", id, err)
+				}
+				(*list)[i] = k
+			}
+		}
 		for _, s := range p.Services {
 			if _, ok := c.Services[s]; !ok {
 				return fmt.Errorf("config: profile %s: unknown service %s", id, s)
@@ -378,6 +420,16 @@ func (c *Config) validate(getenv func(string) string) error {
 				return fmt.Errorf("config: service %s is in profiles %s and %s; use one", s, other, id)
 			}
 			c.serviceProfile[s] = id
+			// An auth: moderator service acts with the token of whoever is signed in, which
+			// works only on that person's own instance: every role of its profile must be
+			// one of that instance, so nobody signed in elsewhere sees it.
+			if si := c.Services[s].signIn; si != nil {
+				for _, r := range slices.Concat(p.Approve, p.BulkReject, p.EscalateTo) {
+					if roleInstance(r) != si.key {
+						return fmt.Errorf("config: profile %s: service %s uses auth moderator on %s, so every role of the profile must be a role there (%q is not)", id, s, si.host, r)
+					}
+				}
+			}
 			// The approval e-mail links to the service: never an internal address.
 			if sc := c.Services[s]; p.Mail.Approve && !strings.HasPrefix(sc.publicURL(), "https://") {
 				return fmt.Errorf("config: profile %s: approve e-mail on, but service %s has no https address; set public_url", id, s)
@@ -477,14 +529,132 @@ func validID(s string) bool {
 	return true
 }
 
-// moderatorScopes reports whether sign-in must ask for the admin scopes.
-func (c *Config) moderatorScopes() bool {
+// moderatorScopes reports whether sign-in on si must ask for the admin scopes:
+// only where an auth: moderator service lives.
+func (c *Config) moderatorScopes(si *SignIn) bool {
 	for _, s := range c.Services {
-		if s.Auth == "moderator" {
+		if s.Auth == "moderator" && s.signIn == si {
 			return true
 		}
 	}
 	return false
+}
+
+// validateSignIn builds the list of sign-in instances: the primary (instance,
+// APROVA_CLIENT_ID, APROVA_CLIENT_SECRET) and each sign_in entry with its own app.
+func (c *Config) validateSignIn(getenv func(string) string) error {
+	c.signIns = []*SignIn{{URL: c.Instance, Name: c.instanceHost, key: "", host: c.instanceHost, clientID: c.ClientID, clientSecret: c.ClientSecret}}
+	for i, si := range c.SignIn {
+		if si == nil {
+			return fmt.Errorf("config: sign_in %d is empty", i+1)
+		}
+		si.URL = strings.TrimRight(si.URL, "/")
+		u, ok := httpsURL(si.URL)
+		if !ok {
+			return fmt.Errorf("config: sign_in %d: url must be an https URL like https://example.social", i+1)
+		}
+		si.host = strings.ToLower(u.Host)
+		if c.signInByHost(si.host) != nil {
+			return fmt.Errorf("config: sign_in %s: listed twice, or it is the primary instance", si.host)
+		}
+		if si.ClientIDEnv == "" || si.ClientSecretEnv == "" {
+			return fmt.Errorf("config: sign_in %s needs client_id_env and client_secret_env", si.host)
+		}
+		si.clientID, si.clientSecret = getenv(si.ClientIDEnv), getenv(si.ClientSecretEnv)
+		if si.clientID == "" || si.clientSecret == "" {
+			return fmt.Errorf("config: sign_in %s: %s and %s must be set", si.host, si.ClientIDEnv, si.ClientSecretEnv)
+		}
+		if si.Name == "" {
+			si.Name = si.host
+		}
+		si.key = si.host
+		c.signIns = append(c.signIns, si)
+	}
+	return nil
+}
+
+func (c *Config) signInByHost(host string) *SignIn {
+	host = strings.ToLower(host)
+	for _, si := range c.signIns {
+		if si.host == host {
+			return si
+		}
+	}
+	return nil
+}
+
+// signInByKey finds the instance an identity belongs to; nil when it is no longer
+// configured, and then the session ends: it never falls back to the primary.
+func (c *Config) signInByKey(key string) *SignIn {
+	for _, si := range c.signIns {
+		if si.key == key {
+			return si
+		}
+	}
+	return nil
+}
+
+func (c *Config) signInHosts() []string {
+	var out []string
+	for _, si := range c.signIns {
+		out = append(out, si.host)
+	}
+	return out
+}
+
+// SignIns lists the instances people sign in with, the primary first.
+func (c *Config) SignIns() []*SignIn { return c.signIns }
+
+// parseRole turns a role as the config writes it into a role key: "Sábios" (a role
+// on the primary) stays "Sábios", "host:Admin" becomes "host:Admin" for another
+// sign-in instance, and "primary-host:Sábios" becomes "Sábios". A colon in any other
+// place is an error: a role name with a colon can't be named.
+func (c *Config) parseRole(r string) (string, error) {
+	r = strings.TrimSpace(r)
+	var best *SignIn
+	for _, si := range c.signIns {
+		if strings.HasPrefix(strings.ToLower(r), si.host+":") && (best == nil || len(si.host) > len(best.host)) {
+			best = si
+		}
+	}
+	name := r
+	if best != nil {
+		name = r[len(best.host)+1:]
+	}
+	switch {
+	case name == "":
+		return "", fmt.Errorf("role %q has no name", r)
+	case strings.Contains(name, ":"):
+		return "", fmt.Errorf("role %q: unknown instance; qualify a role with the host of the instance or a sign_in entry (%s)", r, strings.Join(c.signInHosts(), ", "))
+	case best == nil:
+		return name, nil
+	}
+	return roleKey(best.key, name), nil
+}
+
+// roleKey is how a role is matched against the profiles: the bare name on the
+// primary (key ""), "host:Name" on another instance. A role on the primary whose
+// name has a colon gets no key at all, so it can never pose as another
+// instance's role.
+func roleKey(key, name string) string {
+	switch {
+	case name == "":
+		return ""
+	case key == "":
+		if strings.Contains(name, ":") {
+			return ""
+		}
+		return name
+	}
+	return key + ":" + name
+}
+
+// roleInstance is the instance key of a role key.
+func roleInstance(k string) string {
+	if i := strings.LastIndex(k, ":"); i >= 0 {
+		return k[:i]
+	}
+	return ""
 }
 
 // SMTPEnabled reports whether aprova can e-mail applicants.

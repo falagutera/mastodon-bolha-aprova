@@ -3,7 +3,7 @@
   <p class="kicker">{{.T.kicker}}</p>
   <h1>{{.T.hero_a}} <em>{{.T.hero_b}}</em></h1>
   <p class="lede">{{.T.lede}}</p>
-  <p class="cta"><a class="btn" href="/login">{{.T.login}}</a></p>
+  <p class="cta">{{range .SignIns}}<a class="btn" href="{{.Href}}">{{tf $.T "login_with" .Name}}</a> {{else}}<a class="btn" href="/login">{{.T.login}}</a>{{end}}</p>
 </section>
 <p class="note">{{.T.privacy}}</p>
 {{template "foot" .}}

@@ -137,7 +137,7 @@ func TestOldTokensBecomeListedAndRevocable(t *testing.T) {
 	w.srv.db.pool.QueryRow(ctx, `SELECT account_id, token_hash FROM sessions WHERE id_hash = $1`, hashID(fresh)).Scan(&accountID, &tokenHash)
 	// A token as the 0.18.0 to 0.23.x page stored it: keyed by the prefixed value, kind 'web', no name.
 	old := apiTokenPrefix + randomToken()
-	if err := w.srv.db.createSession(ctx, w.srv.tokenBox, session{IDHash: hashID(old), AccountID: accountID, Acct: "p1", Role: "Protetores",
+	if err := w.srv.db.createSession(ctx, w.srv.tokenBox, session{IDHash: hashID(old), Who: ident{ID: accountID}, Acct: "p1", Role: "Protetores",
 		RoleChecked: time.Now(), Token: "token-p1", TokenHash: tokenHash, CSRF: randomToken(), Expires: time.Now().Add(20 * 24 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestCookieFindsOnlyBrowserSessions(t *testing.T) {
 	var accountID, tokenHash string
 	w.srv.db.pool.QueryRow(ctx, `SELECT account_id, token_hash FROM sessions LIMIT 1`).Scan(&accountID, &tokenHash)
 	raw := randomToken()
-	if err := w.srv.db.createSession(ctx, w.srv.tokenBox, session{IDHash: hashID(raw), AccountID: accountID, Acct: "p1", Role: "Protetores",
+	if err := w.srv.db.createSession(ctx, w.srv.tokenBox, session{IDHash: hashID(raw), Who: ident{ID: accountID}, Acct: "p1", Role: "Protetores",
 		RoleChecked: time.Now(), Token: "token-p1", TokenHash: tokenHash, CSRF: randomToken(), Expires: time.Now().Add(time.Hour), Kind: kindAPI}); err != nil {
 		t.Fatal(err)
 	}

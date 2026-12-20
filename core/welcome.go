@@ -80,7 +80,7 @@ func (s *Server) welcome(ctx context.Context, svc *service, reqs []module.Reques
 			if err := s.sendTracked(ctx, tx, svc, st, q, m); err != nil {
 				return err
 			}
-			if err := addComment(ctx, tx, st, "", "", kindWelcome, m.Body); err != nil {
+			if err := addComment(ctx, tx, st, ident{}, "", kindWelcome, m.Body); err != nil {
 				return err
 			}
 			sent = true

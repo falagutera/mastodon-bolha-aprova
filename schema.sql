@@ -144,3 +144,25 @@ UPDATE sessions SET scopes = ARRAY['read', 'requests:act'] WHERE kind = 'api' AN
 -- 0.25.0: the audit log says how an action came: '' from the panel, 'api:<token id>'
 -- through an API token (the id /api-docs shows).
 ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS via text NOT NULL DEFAULT '';
+
+-- 0.26.0: people sign in from more than one Mastodon instance, and an account id is only
+-- unique on its own instance. Every identity carries its instance: '' is the primary one
+-- (`instance:` in the config), so every row from before is the primary's; another sign-in
+-- instance is stored as its host. Votes are one per account per instance per round.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS instance text NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS reviewer_instance text NOT NULL DEFAULT '';
+ALTER TABLE comments ADD COLUMN IF NOT EXISTS author_instance text NOT NULL DEFAULT '';
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS actor_instance text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS sessions_instance_account ON sessions (instance, account_id, kind);
+-- The vote key gains the instance. Runs once: a second apply finds the new key and skips.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+    WHERE c.conrelid = 'reviews'::regclass AND c.contype = 'p' AND a.attname = 'reviewer_instance'
+  ) THEN
+    ALTER TABLE reviews DROP CONSTRAINT IF EXISTS reviews_pkey;
+    ALTER TABLE reviews ADD CONSTRAINT reviews_pkey PRIMARY KEY (service, request_id, round, reviewer_instance, reviewer_id);
+  END IF;
+END
+$$;

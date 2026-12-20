@@ -13,6 +13,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -255,9 +256,13 @@ func (svc *service) systemSession() (session, bool) {
 	return session{}, false
 }
 
+// actorFor is who acts on the app. An auth: moderator service gets the person's own
+// token only when they signed in on that service's instance: a token never goes to
+// another instance (the config already keeps others out of its profile; this holds
+// whatever slips by, and the module refuses an empty token).
 func actorFor(sess session, svc *service) module.Actor {
-	a := module.Actor{AccountID: sess.AccountID, Acct: sess.Acct}
-	if svc.cfg.Auth == "moderator" {
+	a := module.Actor{AccountID: sess.Who.ID, Acct: sess.Acct}
+	if svc.cfg.Auth == "moderator" && svc.cfg.signIn != nil && sess.Who.Inst == svc.cfg.signIn.key {
 		a.Token = sess.Token
 	}
 	return a
@@ -406,7 +411,8 @@ type viewData struct {
 	Audit                         []auditEntry
 	Mail                          bool
 	Filters                       []string
-	DM                            bool // this moderator is a recipient of the bot's messages
+	DM                            bool         // this moderator is a recipient of the bot's messages
+	SignIns                       []signInView // the sign-in buttons (index)
 	DMOff                         bool
 	// The API token page: the lifetimes to pick from, and when the token made expires.
 	TokenDays    []int
@@ -420,6 +426,13 @@ func (s *Server) view(r *http.Request, sess session, nav string) viewData {
 	lang := language(r, s.cfg.Lang)
 	v := viewData{T: strs(lang), Lang: lang, Version: Version, Domain: hostOf(s.cfg.BaseURL), Acct: sess.Acct, Role: sess.Role,
 		CSRF: sess.CSRF, Nav: nav, Modules: s.cfg.Enabled(), TeamChat: s.cfg.TeamChat, Mail: s.mailer != nil, Filters: filters}
+	for i, si := range s.cfg.signIns {
+		href := "/login"
+		if i > 0 {
+			href += "?instance=" + url.QueryEscape(si.host)
+		}
+		v.SignIns = append(v.SignIns, signInView{Name: si.Name, Href: href})
+	}
 	if k := r.URL.Query().Get("done"); slices.Contains(flashes, k) {
 		v.Flash = v.T["flash_"+k]
 	}
@@ -514,6 +527,9 @@ var filters = []string{"new", "reviewing", "awaiting", "escalated"}
 
 type profileTab struct{ ID, Name string }
 
+// signInView is one sign-in button: the instance's name and /login?instance=host.
+type signInView struct{ Name, Href string }
+
 // filterOf is the queue card a status counts under ("reviewing" also holds ready and objected).
 func filterOf(status string) string {
 	if status == "ready" || status == "blocked" {
@@ -568,8 +584,13 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request, sess sessio
 		}
 		v.Profiles = append(v.Profiles, pv)
 	}
+	// The bot writes to local accounts of the primary instance; someone signed in
+	// elsewhere is never one of them, even with the same username.
 	acct := strings.ToLower(sess.Acct)
 	for _, p := range s.visibleProfiles(sess.Role) {
+		if sess.Who.Inst != "" {
+			break
+		}
 		if dg, esc := s.dmRecipients(r.Context(), p); slices.Contains(dg, acct) || slices.Contains(esc, acct) {
 			v.DM = true
 		}
@@ -586,6 +607,10 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request, sess sessio
 
 // handlePrefs turns the bot's direct messages off or on for the signed-in moderator.
 func (s *Server) handlePrefs(w http.ResponseWriter, r *http.Request, sess session) {
+	if sess.Who.Inst != "" {
+		http.Redirect(w, r, "/queue", http.StatusSeeOther) // the bot only writes to primary accounts
+		return
+	}
 	if err := s.db.setDMOff(r.Context(), sess.Acct, r.PostForm.Get("dm") == "off"); err != nil {
 		log.Printf("prefs: %v", err)
 		s.renderError(w, r, http.StatusServiceUnavailable, "unavailable")

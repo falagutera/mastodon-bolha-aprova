@@ -509,7 +509,7 @@ func (s *Server) takeReply(ctx context.Context, m Inbound) error {
 		if tag.RowsAffected() == 0 || st.Decision != "" {
 			return nil
 		}
-		if err := addComment(ctx, tx, st, "", "", kindInfoAnswer, body); err != nil {
+		if err := addComment(ctx, tx, st, ident{}, "", kindInfoAnswer, body); err != nil {
 			return err
 		}
 		// Only an answer to this round's question moves the request on; a late
@@ -590,7 +590,7 @@ func (s *Server) takeBounce(ctx context.Context, m Inbound) error {
 		if tag.RowsAffected() == 0 || st.Decision != "" {
 			return nil
 		}
-		if err := addComment(ctx, tx, st, "", "", kindBounce, note); err != nil {
+		if err := addComment(ctx, tx, st, ident{}, "", kindBounce, note); err != nil {
 			return err
 		}
 		if err := setAwaiting(ctx, tx, st, false); err != nil {
@@ -604,7 +604,7 @@ func (s *Server) takeBounce(ctx context.Context, m Inbound) error {
 			if err != nil {
 				return err // transient: left unread, retried next minute
 			}
-			if err := addComment(ctx, tx, st, "", "", kindRejectReason, note); err != nil {
+			if err := addComment(ctx, tx, st, ident{}, "", kindRejectReason, note); err != nil {
 				return err
 			}
 			action, result = "reject_bounce", res

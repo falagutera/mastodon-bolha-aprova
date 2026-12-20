@@ -38,6 +38,16 @@ var people = map[string]*person{
 	"token-fig":   {"5", "fig", "Figurinhas"},
 }
 
+// People of the second instance (jornalismo): the same account ids as on bolha, other
+// people. jsab holds a role named like bolha's Sábios, which must count for nothing.
+var jornPeople = map[string]*person{
+	"token-jadmin": {"1", "jadmin", "Admin"},
+	"token-jmod":   {"3", "jmod", "Moderator"},
+	"token-jmod2":  {"4", "jmod2", "Moderator"},
+	"token-jsab":   {"2", "jsab", "Sábios"},
+	"token-juser":  {"5", "juser", ""},
+}
+
 type acct struct {
 	ID            string    `json:"id"`
 	Username      string    `json:"username"`
@@ -60,17 +70,35 @@ type instance struct {
 	dms        []url.Values   // direct messages posted, with the token as "token"
 	team       map[string]int // username -> role id, for the v2 admin accounts list
 	lookups    int
+	people     map[string]*person // who each sign-in token is; nil: people
+	clientID   string             // the OAuth app /oauth/token and /oauth/revoke accept
+	exchanged  []url.Values       // /oauth/token requests
 	srv        *httptest.Server
 }
 
 func newInstance(t *testing.T, serviceToken string) *instance {
-	in := &instance{accounts: map[string]*acct{}, approvedBy: map[string]string{}, rejectedBy: map[string]string{}, serviceTok: serviceToken, roles: map[string]string{}}
+	in := &instance{accounts: map[string]*acct{}, approvedBy: map[string]string{}, rejectedBy: map[string]string{}, serviceTok: serviceToken, roles: map[string]string{},
+		people: people, clientID: "cid"}
 	mux := http.NewServeMux()
 	bearer := func(r *http.Request) string { return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") }
 	mux.HandleFunc("POST /oauth/token", func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		in.exchanged = append(in.exchanged, r.PostForm)
+		if r.FormValue("client_id") != in.clientID || r.FormValue("client_secret") != in.clientID+"-secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if _, ok := in.people["token-"+r.FormValue("code")]; !ok {
+			w.WriteHeader(http.StatusBadRequest) // a code this instance never issued
+			return
+		}
 		fmt.Fprintf(w, `{"access_token":%q}`, "token-"+r.FormValue("code"))
 	})
 	mux.HandleFunc("POST /oauth/revoke", func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("client_id") != in.clientID {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		in.revoked = append(in.revoked, r.FormValue("token"))
 	})
 	mux.HandleFunc("POST /api/v1/statuses", func(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +142,7 @@ func newInstance(t *testing.T, serviceToken string) *instance {
 		json.NewEncoder(w).Encode(out)
 	})
 	mux.HandleFunc("GET /api/v1/accounts/verify_credentials", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := people[bearer(r)]
+		p, ok := in.people[bearer(r)]
 		if !ok || contains(in.revoked, bearer(r)) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -345,6 +373,8 @@ type world struct {
 
 const testConfig = `
 instance: %[1]s
+sign_in:
+  - { url: %[2]s, name: jornalismo.social, client_id_env: T_JCID, client_secret_env: T_JCSECRET }
 base_url: https://aprova.example.org
 lang: en
 modules: [mastodon, gitlab]
@@ -374,7 +404,7 @@ checks:
 
 func testEnv(extra map[string]string) func(string) string {
 	base := map[string]string{
-		"APROVA_CLIENT_ID": "cid", "APROVA_CLIENT_SECRET": "csecret", "APROVA_ENCRYPTION_KEY": strings.Repeat("k", 32),
+		"APROVA_CLIENT_ID": "cid", "APROVA_CLIENT_SECRET": "cid-secret", "T_JCID": "jcid", "T_JCSECRET": "jcid-secret", "APROVA_ENCRYPTION_KEY": strings.Repeat("k", 32),
 		"APROVA_DB_HOST": os.Getenv("APROVA_TEST_DB_HOST"), "APROVA_DB_PORT": os.Getenv("APROVA_TEST_DB_PORT"),
 		"APROVA_DB_NAME": testDBName(), "APROVA_DB_PASSWORD": "aprova", "APROVA_DB_SSLMODE": "disable",
 		"T_JORN": "svc-jorn", "T_GITLAB": "gl-admin", "T_BOT": "bot-token", "T_ACT": "token-sabia",
@@ -412,11 +442,14 @@ func newWorldWith(t *testing.T, edit func(string) string, now func() time.Time) 
 	}
 	mustBeTestDB(t)
 	w := &world{t: t, bolha: newInstance(t, ""), jorn: newInstance(t, "svc-jorn"), gitlab: newGitlab(t), mail: &mailCatcher{}, hook: newHook(t)}
+	w.jorn.people, w.jorn.clientID = jornPeople, "jcid"
 	conf := testConfig
 	if edit != nil {
 		conf = edit(conf)
 	}
-	cfg, err := ParseConfig([]byte(fmt.Sprintf(conf, w.bolha.srv.URL, w.jorn.srv.URL, w.gitlab.srv.URL)), testEnv(map[string]string{"T_HOOK": w.hook.srv.URL, "T_LOOKUP": "lookup-token"}))
+	// JORN is the second instance's host, for roles qualified as JORN:Admin.
+	conf = strings.ReplaceAll(fmt.Sprintf(conf, w.bolha.srv.URL, w.jorn.srv.URL, w.gitlab.srv.URL), "JORN:", w.jorn.host()+":")
+	cfg, err := ParseConfig([]byte(conf), testEnv(map[string]string{"T_HOOK": w.hook.srv.URL, "T_LOOKUP": "lookup-token"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,10 +492,20 @@ type browser struct {
 
 var csrfField = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
 
-func (w *world) login(code string) *browser {
+func (w *world) login(code string) *browser { w.t.Helper(); return w.loginAt("/login", code) }
+
+// loginJorn signs in through the second instance.
+func (w *world) loginJorn(code string) *browser {
+	w.t.Helper()
+	return w.loginAt("/login?instance="+url.QueryEscape(w.jorn.host()), code)
+}
+
+func (in *instance) host() string { return strings.TrimPrefix(in.srv.URL, "http://") }
+
+func (w *world) loginAt(start, code string) *browser {
 	w.t.Helper()
 	b := &browser{t: w.t, w: w}
-	_, loc, _ := b.do(http.MethodGet, "/login", nil)
+	_, loc, _ := b.do(http.MethodGet, start, nil)
 	u, _ := url.Parse(loc)
 	if u.Query().Get("code_challenge_method") != "S256" {
 		w.t.Fatalf("login: %s", loc)

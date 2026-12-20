@@ -61,11 +61,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [version, acct, role, profiles, modules]
+                required: [version, acct, role, instance, profiles, modules]
                 properties:
                   version: { type: string }
-                  acct: { type: string }
-                  role: { type: string }
+                  acct: { type: string, description: "the username; username@host for someone signed in on another instance than the primary" }
+                  role: { type: string, description: "the role on the instance; host:Role on another instance than the primary" }
+                  instance: { type: string, description: "the host of the instance the token's owner signed in with" }
                   profiles:
                     type: [array, "null"]
                     items: { type: object, properties: { id: { type: string }, name: { type: string } } }

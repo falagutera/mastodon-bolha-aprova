@@ -6,6 +6,8 @@ import (
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
 )
 
+// hasRole matches a role key (roleKey: "Name" on the primary, "host:Name" on another
+// sign-in instance) against a profile's list, which validate already holds as keys.
 func hasRole(role string, roles []string) bool { return role != "" && slices.Contains(roles, role) }
 
 // Who may do what on a profile. Every handler asks these, on the server.
@@ -25,7 +27,7 @@ func (p *Profile) canBulkReject(role string) bool { return hasRole(role, p.BulkR
 func (p *Profile) canDeescalate(role string) bool { return hasRole(role, p.EscalateTo) }
 
 type review struct {
-	ReviewerID   string
+	Reviewer     ident
 	ReviewerAcct string
 	ReviewerRole string
 	Verdict      string
@@ -70,10 +72,10 @@ func (p *Profile) count(escalated bool, reviews []review, checks []module.Check)
 	seen := map[string]bool{}
 	anyApprove := false
 	for _, r := range reviews {
-		if seen[r.ReviewerID] {
-			continue // one vote per person; callers pass the latest only
+		if seen[r.Reviewer.mapKey()] {
+			continue // one vote per person (an account on one instance); callers pass the latest only
 		}
-		seen[r.ReviewerID] = true
+		seen[r.Reviewer.mapKey()] = true
 		switch r.Verdict {
 		case verdictApprove:
 			anyApprove = true

@@ -24,7 +24,7 @@ go test -count=1 -p 1 ./...
 for t in agent forgejo gitlab lemmy mastodon peertube writefreely; do go build -tags no_$t ./... || echo "no_$t breaks"; done
 ```
 
-Without `APROVA_TEST_DB_HOST`, 51 core tests **skip** — most of the policy and privacy tests (rules 1, 3, 5–8
+Without `APROVA_TEST_DB_HOST`, 59 core tests **skip** — most of the policy and privacy tests (rules 1, 3, 5–8
 below). A change under `core/` is not tested until the database block runs. The build loop is the same list
 as the one in `.gitlab-ci.yml`; keep them equal.
 
@@ -39,12 +39,15 @@ docker run -d --name aprova-pg-$P -p $P:5432 -e POSTGRES_PASSWORD=pg postgres:17
   until docker exec aprova-pg-$P pg_isready -h 127.0.0.1 -U postgres -q; do sleep 1; done &&
   docker exec aprova-pg-$P psql -q -U postgres -c "CREATE ROLE aprova LOGIN PASSWORD 'aprova'" -c "CREATE DATABASE aprova_test" &&
   docker exec -i aprova-pg-$P psql -q -U postgres -d aprova_test -v ON_ERROR_STOP=1 -f - < schema.sql &&
-  APROVA_TEST_DB_HOST=127.0.0.1 APROVA_TEST_DB_PORT=$P go test -count=1 -p 1 ./...
+  APROVA_TEST_DB_HOST=127.0.0.1 APROVA_TEST_DB_PORT=$P APROVA_TEST_DB_OWNER_PASSWORD=pg go test -count=1 -p 1 ./...
 
 docker rm -f aprova-pg-$P   # always, even when a step above failed
 ```
 
-Test variables: `APROVA_TEST_DB_HOST`, `APROVA_TEST_DB_PORT`, `APROVA_TEST_DB_NAME` (default `aprova_test`).
+Test variables: `APROVA_TEST_DB_HOST`, `APROVA_TEST_DB_PORT`, `APROVA_TEST_DB_NAME` (default `aprova_test`), and
+`APROVA_TEST_DB_OWNER_PASSWORD` (user `postgres`; CI's `PGPASSWORD` serves too): with it, `TestSchemaMigrationIsIdempotent` builds a scratch
+database `aprova_migrate_test` with the 0.25 tables and rows, applies `schema.sql` twice and checks the result.
+A `schema.sql` change must be safe to run again (`IF NOT EXISTS`, or a `DO` block that checks first).
 After changing `schema.sql`, recreate the container: the tests do not migrate.
 
 To look at a rendered page: there is no dump. In a core test, `w := newWorld(t)`, add an applicant
@@ -60,18 +63,19 @@ and `t.Log(body)`. `TestEveryPageRenders` executes every template in both langua
 | `modules/<name>/` | one app each; `modules/all/<name>.go` imports it behind `//go:build !no_<name>` |
 | `wire/wire.go`, `modules/agent/` | the agent protocol (HMAC-SHA256 over method, path, time, body hash; `wire.ID` pattern) and the module that speaks it |
 | `cmd/aprova-agent/` | the agent: `main.go` (signed handler, one decision at a time), `recipes.go` + `recipes/`, `script.go` (runs a recipe, no shell) |
-| `core/config.go` | YAML + env, `validate` (https only, modules on only when listed, `auth: moderator` only on the sign-in instance) |
+| `core/config.go` | YAML + env, `validate` (https only, modules on only when listed, `sign_in` instances, role keys, `auth: moderator` only on a sign-in instance whose profile names only that instance's roles) |
 | `core/server.go` | routes, `page`/`action` wrappers (session, same-site, CSRF, 64 KiB form), `securityHeaders` (CSP), queue |
 | `core/actions.go` | `buildRequest` and `act`: every page and API action ends here; `apply` holds the review/quorum logic |
 | `core/policy.go` | who may view, review, decide, bulk-reject, de-escalate; `tally` (one quorum for both directions) |
-| `core/auth.go`, `core/api.go`, `core/crypto.go` | OAuth sign-in, sessions (tokens sealed with AES-GCM), role re-check, API tokens and their scopes |
+| `core/auth.go`, `core/api.go`, `core/crypto.go` | OAuth sign-in on each sign-in instance (one callback, the instance in the sealed state), sessions (tokens sealed with AES-GCM), role re-check on the person's own instance, API tokens and their scopes |
 | `core/limit.go` | the sign-in rate limit per client IP, and `clientIP` behind `APROVA_TRUSTED_PROXIES` |
 | `core/inbox.go`, `notify.go`, `welcome.go`, `digest.go`, `dmteam.go` | IMAP replies and bounces, SMTP, welcome e-mail, Mattermost/DM digests, bot recipients by role |
 | `core/rules.go` | the "How it works" page, built from the running config |
 | `core/i18n.go`, `core/templates/`, `core/assets/` | every text in `en` and `pt-BR`; HTML templates; CSS and fonts |
 | `schema.sql` | tables and **every grant** to the `aprova` role (the app can't alter its schema) |
 
-Tests: `core/harness_test.go` builds the world (fake Mastodon instances `bolha` and `jorn`, fake GitLab,
+Tests: `core/harness_test.go` builds the world (fake Mastodon instances `bolha` and `jorn`, both sign-in instances
+with their own OAuth app and people whose account ids repeat, `loginJorn` signs in through the second; fake GitLab,
 mail and Mattermost catchers, real Postgres; config in `testConfig`); `core/core_test.go` holds the policy
 and privacy tests; each module has `TestContract` plus app-specific tests against an `httptest` fake.
 
@@ -128,6 +132,18 @@ A change that weakens one of these is a bug, even if no test catches it yet.
 11. **Bounded work.** Outbound HTTP uses the core's client (`New` in `server.go`, 15 s timeout); responses go
     through `io.LimitReader`; forms are capped at 64 KiB, comments at `maxText`. The agent takes no code from the
     network. And every module can be left out with `-tags no_<name>` (the loop in Commands).
+12. **A person is an account on one instance.** People sign in from the primary `instance` or a `sign_in`
+    entry; their identity is `ident{Inst, ID}` (`Inst` "" for the primary, the host for the others: the same key
+    as the `instance`/`*_instance` columns), never the bare account id, in sessions, API tokens, votes, comments
+    and the log. Roles are role keys (`roleKey`): the bare name on the primary, `host:Name` elsewhere, so a role
+    named like the primary's on another instance counts for nothing. Everything that sends a token or a client
+    secret goes to the session's own instance (`exchange`, `whoami`, `revokeToken`, the sweep); a session whose
+    instance left the config ends. The callback reads the instance only from the sealed state. An `auth: moderator`
+    service gets a token only from someone signed in on its instance (`actorFor`, and `validate` keeps its profile's
+    roles on that instance). The bot's DMs and their preference are for primary accounts only. Guarded by
+    `TestSignInThroughASecondInstance`, `TestSignInStateCannotSwitchInstance`, `TestSameIDOnTwoInstancesAreTwoVoters`,
+    `TestQualifiedRoleGrantsOnlyItsProfile`, `TestPrimaryOnlyRoleCannotSeeTheSecondaryOnlyProfile`,
+    `TestAPITokenOfASecondInstanceUser`, `TestDMPreferencesStayOnThePrimary`, `TestSignInConfigErrors`, `TestSchemaMigrationIsIdempotent`.
 
 ## Adding a module (the usual change)
 

@@ -186,7 +186,7 @@ func TestRejectQuorumRejectsWithTheLastReviewersToken(t *testing.T) {
 // automatic rejection. Mirrors how one reject blocks an automatic approval.
 func TestRejectQuorumYieldsToAConflict(t *testing.T) {
 	p := &Profile{Approve: []string{"mod"}, Review: ReviewConfig{Quorum: 3}}
-	r := func(id, v string) review { return review{ReviewerID: id, ReviewerRole: "mod", Verdict: v} }
+	r := func(id, v string) review { return review{Reviewer: ident{ID: id}, ReviewerRole: "mod", Verdict: v} }
 	clean := []review{r("a", "reject"), r("b", "reject"), r("c", "reject")}
 	if !p.count(false, clean, nil).ReadyReject() {
 		t.Error("three clean rejections are not a reject quorum")
@@ -217,7 +217,7 @@ func TestOneRejectionIsNotAQuorum(t *testing.T) {
 // Both directions use the same quorum, so a profile's number is a majority
 // for either side: with 2, two matching votes decide and a third can't change it.
 func TestQuorumIsTheSameForBothDirections(t *testing.T) {
-	r := func(id, v string) review { return review{ReviewerID: id, ReviewerRole: "mod", Verdict: v} }
+	r := func(id, v string) review { return review{Reviewer: ident{ID: id}, ReviewerRole: "mod", Verdict: v} }
 	for _, q := range []int{1, 2, 3} {
 		p := &Profile{Approve: []string{"mod"}, Review: ReviewConfig{Quorum: q}}
 		var yes, no []review

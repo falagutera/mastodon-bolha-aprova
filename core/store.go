@@ -43,7 +43,9 @@ func openStore(ctx context.Context, c *Config) (*store, error) {
 	err = pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM sessions WHERE false) + (SELECT count(*) FROM requests WHERE false)
 		+ (SELECT count(*) FROM reviews WHERE false) + (SELECT count(*) FROM comments WHERE false)
 		+ (SELECT count(*) FROM audit_log WHERE false) + (SELECT count(*) FROM digests WHERE false)
-		+ (SELECT count(*) FROM prefs WHERE false)`).Scan(&n)
+		+ (SELECT count(*) FROM prefs WHERE false)
+		+ (SELECT count(*) FROM sessions WHERE instance = '' AND false) + (SELECT count(*) FROM reviews WHERE reviewer_instance = '' AND false)
+		+ (SELECT count(*) FROM comments WHERE author_instance = '' AND false) + (SELECT count(*) FROM audit_log WHERE actor_instance = '' AND false)`).Scan(&n)
 	if err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("database: %w (was schema.sql applied?)", err)
@@ -53,11 +55,22 @@ func openStore(ctx context.Context, c *Config) (*store, error) {
 
 // ---- sessions
 
+// ident is a person: an account id on one sign-in instance. Inst is the instance's
+// key: "" for the primary, its host for the others (SignIn.key). Account ids are
+// per instance, so two instances may both have an account 5: they are two people.
+type ident struct {
+	Inst string
+	ID   string
+}
+
+// mapKey keys a person in a map; the NUL can't be in a host.
+func (i ident) mapKey() string { return i.Inst + "\x00" + i.ID }
+
 type session struct {
 	IDHash      string
-	AccountID   string
-	Acct        string
-	Role        string
+	Who         ident
+	Acct        string // the username, "username@host" for someone from another instance than the primary
+	Role        string // the role key (roleKey): "host:Name" for another instance than the primary
 	RoleChecked time.Time
 	Token       string // decrypted
 	TokenHash   string
@@ -111,9 +124,9 @@ func (s *store) createSession(ctx context.Context, b *box, sess session) error {
 		}
 		scopes = scopesLiteral(list)
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO sessions (id_hash, account_id, acct, role, role_checked, token, token_hash, csrf, expires, kind, name, scopes)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text[])`,
-		sess.IDHash, sess.AccountID, sess.Acct, sess.Role, sess.RoleChecked, sealed, sess.TokenHash, sess.CSRF, sess.Expires, kind, sess.Name, scopes)
+	_, err := s.pool.Exec(ctx, `INSERT INTO sessions (id_hash, instance, account_id, acct, role, role_checked, token, token_hash, csrf, expires, kind, name, scopes)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::text[])`,
+		sess.IDHash, sess.Who.Inst, sess.Who.ID, sess.Acct, sess.Role, sess.RoleChecked, sealed, sess.TokenHash, sess.CSRF, sess.Expires, kind, sess.Name, scopes)
 	return err
 }
 
@@ -129,9 +142,9 @@ func (s *store) session(ctx context.Context, b *box, idHash, kind string) (sessi
 	sess := session{IDHash: idHash, Kind: kind}
 	var sealed []byte
 	var scopes string
-	err := s.pool.QueryRow(ctx, `SELECT account_id, acct, role, role_checked, token, token_hash, csrf, expires, coalesce(array_to_string(scopes, ' '), '')
+	err := s.pool.QueryRow(ctx, `SELECT instance, account_id, acct, role, role_checked, token, token_hash, csrf, expires, coalesce(array_to_string(scopes, ' '), '')
 		FROM sessions WHERE id_hash = $1 AND kind = $2`, idHash, kind).
-		Scan(&sess.AccountID, &sess.Acct, &sess.Role, &sess.RoleChecked, &sealed, &sess.TokenHash, &sess.CSRF, &sess.Expires, &scopes)
+		Scan(&sess.Who.Inst, &sess.Who.ID, &sess.Acct, &sess.Role, &sess.RoleChecked, &sealed, &sess.TokenHash, &sess.CSRF, &sess.Expires, &scopes)
 	sess.Scopes = strings.Fields(scopes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sess, errNoSession
@@ -163,10 +176,10 @@ type apiToken struct {
 // maxAPITokens is how many live API tokens one person may hold.
 const maxAPITokens = 10
 
-func (s *store) apiTokens(ctx context.Context, accountID string) ([]apiToken, error) {
+func (s *store) apiTokens(ctx context.Context, who ident) ([]apiToken, error) {
 	rows, err := s.pool.Query(ctx, `SELECT left(id_hash, 16), name, created, expires, coalesce(last_used, 'epoch'),
 		coalesce(array_to_string(scopes, ' '), '')
-		FROM sessions WHERE account_id = $1 AND kind = 'api' AND expires > now() ORDER BY created DESC`, accountID)
+		FROM sessions WHERE instance = $1 AND account_id = $2 AND kind = 'api' AND expires > now() ORDER BY created DESC`, who.Inst, who.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -183,9 +196,9 @@ func (s *store) apiTokens(ctx context.Context, accountID string) ([]apiToken, er
 }
 
 // revokeAPIToken ends one of the person's own API tokens (never a browser session).
-func (s *store) revokeAPIToken(ctx context.Context, accountID, id string) error {
+func (s *store) revokeAPIToken(ctx context.Context, who ident, id string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE sessions SET expires = now() - interval '1 second'
-		WHERE account_id = $1 AND kind = 'api' AND left(id_hash, 16) = $2 AND expires > now()`, accountID, id)
+		WHERE instance = $1 AND account_id = $2 AND kind = 'api' AND left(id_hash, 16) = $3 AND expires > now()`, who.Inst, who.ID, id)
 	return err
 }
 
@@ -207,38 +220,39 @@ func (s *store) expireSession(ctx context.Context, idHash string) error {
 	return err
 }
 
-// finishSessions revokes the tokens of expired sessions and forgets them. A token
-// still used by a live session is kept. A failed revoke is tried again later.
-func (s *store) finishSessions(ctx context.Context, b *box, revoke func(string) error) error {
+// finishSessions revokes the tokens of expired sessions and forgets them, each on
+// its own instance. A token still used by a live session is kept. A failed revoke
+// is tried again later.
+func (s *store) finishSessions(ctx context.Context, b *box, revoke func(inst, token string) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT id_hash, token, token_hash FROM sessions WHERE expires < now()
+	rows, err := tx.Query(ctx, `SELECT id_hash, instance, token, token_hash FROM sessions WHERE expires < now()
 		ORDER BY expires LIMIT 50 FOR UPDATE SKIP LOCKED`)
 	if err != nil {
 		return err
 	}
 	type dead struct {
-		id, hash string
-		sealed   []byte
+		id, inst, hash string
+		sealed         []byte
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (dead, error) {
 		var d dead
-		return d, r.Scan(&d.id, &d.sealed, &d.hash)
+		return d, r.Scan(&d.id, &d.inst, &d.sealed, &d.hash)
 	})
 	if err != nil {
 		return err
 	}
 	for _, d := range list {
 		var live int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE token_hash = $1 AND expires >= now()`, d.hash).Scan(&live); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE instance = $1 AND token_hash = $2 AND expires >= now()`, d.inst, d.hash).Scan(&live); err != nil {
 			return err
 		}
 		if live == 0 {
 			if token, err := b.open(d.sealed, []byte(d.id)); err == nil {
-				if err := revoke(string(token)); err != nil {
+				if err := revoke(d.inst, string(token)); err != nil {
 					continue // keep the row, try again on the next sweep
 				}
 			}
@@ -357,10 +371,10 @@ func newRound(ctx context.Context, tx pgx.Tx, st reqState) error {
 // ---- reviews and comments
 
 func putReview(ctx context.Context, tx pgx.Tx, st reqState, r review) error {
-	_, err := tx.Exec(ctx, `INSERT INTO reviews (service, request_id, round, reviewer_id, reviewer_acct, reviewer_role, verdict)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (service, request_id, round, reviewer_id) DO UPDATE SET verdict = EXCLUDED.verdict, reviewer_role = EXCLUDED.reviewer_role, at = now()`,
-		st.Service, st.RequestID, st.Round, r.ReviewerID, r.ReviewerAcct, r.ReviewerRole, r.Verdict)
+	_, err := tx.Exec(ctx, `INSERT INTO reviews (service, request_id, round, reviewer_instance, reviewer_id, reviewer_acct, reviewer_role, verdict)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (service, request_id, round, reviewer_instance, reviewer_id) DO UPDATE SET verdict = EXCLUDED.verdict, reviewer_role = EXCLUDED.reviewer_role, at = now()`,
+		st.Service, st.RequestID, st.Round, r.Reviewer.Inst, r.Reviewer.ID, r.ReviewerAcct, r.ReviewerRole, r.Verdict)
 	return err
 }
 
@@ -369,14 +383,14 @@ type querier interface {
 }
 
 func reviewsOf(ctx context.Context, q querier, service, id string, round int) ([]review, error) {
-	rows, err := q.Query(ctx, `SELECT reviewer_id, reviewer_acct, reviewer_role, verdict FROM reviews
+	rows, err := q.Query(ctx, `SELECT reviewer_instance, reviewer_id, reviewer_acct, reviewer_role, verdict FROM reviews
 		WHERE service = $1 AND request_id = $2 AND round = $3 ORDER BY at`, service, id, round)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (review, error) {
 		var v review
-		return v, r.Scan(&v.ReviewerID, &v.ReviewerAcct, &v.ReviewerRole, &v.Verdict)
+		return v, r.Scan(&v.Reviewer.Inst, &v.Reviewer.ID, &v.ReviewerAcct, &v.ReviewerRole, &v.Verdict)
 	})
 }
 
@@ -420,7 +434,7 @@ func (s *store) reviewCounts(ctx context.Context, service string, rounds map[str
 type comment struct {
 	ID       int64      `json:"id"`
 	Round    int        `json:"round"`
-	AuthorID string     `json:"-"`
+	By       ident      `json:"-"` // who wrote it
 	Author   string     `json:"author"`
 	Kind     string     `json:"kind"`
 	Body     string     `json:"body"`
@@ -449,21 +463,21 @@ const (
 	kindWelcome      = "welcome" // the automatic first e-mail to a new applicant
 )
 
-func addComment(ctx context.Context, tx pgx.Tx, st reqState, authorID, authorAcct, kind, body string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO comments (service, request_id, round, author_id, author_acct, kind, body)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`, st.Service, st.RequestID, st.Round, authorID, authorAcct, kind, body)
+func addComment(ctx context.Context, tx pgx.Tx, st reqState, author ident, authorAcct, kind, body string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO comments (service, request_id, round, author_instance, author_id, author_acct, kind, body)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, st.Service, st.RequestID, st.Round, author.Inst, author.ID, authorAcct, kind, body)
 	return err
 }
 
 func (s *store) comments(ctx context.Context, service, id string) ([]comment, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, round, author_id, author_acct, kind, body, at, edited_at FROM comments
+	rows, err := s.pool.Query(ctx, `SELECT id, round, author_instance, author_id, author_acct, kind, body, at, edited_at FROM comments
 		WHERE service = $1 AND request_id = $2 ORDER BY id`, service, id)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (comment, error) {
 		var c comment
-		return c, r.Scan(&c.ID, &c.Round, &c.AuthorID, &c.Author, &c.Kind, &c.Body, &c.At, &c.EditedAt)
+		return c, r.Scan(&c.ID, &c.Round, &c.By.Inst, &c.By.ID, &c.Author, &c.Kind, &c.Body, &c.At, &c.EditedAt)
 	})
 }
 
@@ -477,17 +491,18 @@ func (s *store) editComment(ctx context.Context, e auditEntry, commentID int64, 
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var old, author, kind, username string
-	err = tx.QueryRow(ctx, `SELECT c.body, c.author_id, c.kind, r.username FROM comments c
+	var old, kind, username string
+	var author ident
+	err = tx.QueryRow(ctx, `SELECT c.body, c.author_instance, c.author_id, c.kind, r.username FROM comments c
 		JOIN requests r ON r.service = c.service AND r.request_id = c.request_id
 		WHERE c.id = $1 AND c.service = $2 AND c.request_id = $3 FOR UPDATE OF c`, commentID, e.Service, e.RequestID).
-		Scan(&old, &author, &kind, &username)
+		Scan(&old, &author.Inst, &author.ID, &kind, &username)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNotYours
 	} else if err != nil {
 		return err
 	}
-	if author != e.ActorID || !slices.Contains(editableKinds, kind) {
+	if author != e.Actor || !slices.Contains(editableKinds, kind) {
 		return errNotYours
 	}
 	if old == body {
@@ -534,7 +549,7 @@ func (s *store) setDMOff(ctx context.Context, acct string, off bool) error {
 // ---- audit
 
 type auditEntry struct {
-	ActorID   string `json:"-"`
+	Actor     ident  `json:"-"`
 	ActorAcct string `json:"actor_acct"`
 	Profile   string `json:"profile"`
 	Service   string `json:"service"`
@@ -550,9 +565,9 @@ type auditEntry struct {
 }
 
 func audit(ctx context.Context, tx pgx.Tx, e auditEntry) error {
-	_, err := tx.Exec(ctx, `INSERT INTO audit_log (actor_id, actor_acct, profile, service, request_id, username, action, detail, result, via)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		e.ActorID, e.ActorAcct, e.Profile, e.Service, e.RequestID, e.Username, e.Action, e.Detail, e.Result, e.Via)
+	_, err := tx.Exec(ctx, `INSERT INTO audit_log (actor_instance, actor_id, actor_acct, profile, service, request_id, username, action, detail, result, via)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		e.Actor.Inst, e.Actor.ID, e.ActorAcct, e.Profile, e.Service, e.RequestID, e.Username, e.Action, e.Detail, e.Result, e.Via)
 	return err
 }
 

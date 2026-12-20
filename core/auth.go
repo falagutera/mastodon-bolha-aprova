@@ -42,37 +42,54 @@ func (s *Server) clearCookie(w http.ResponseWriter, name string) {
 	s.setCookie(w, name, "", -time.Second)
 }
 
-func (s *Server) scope() string {
-	if s.cfg.moderatorScopes() {
-		// The moderator's own token approves on the sign-in instance.
+// scope is what sign-in on si asks for: the admin scopes only where an auth:
+// moderator service lives (the moderator's own token approves there), else just
+// profile, which reads the account and its role (verify_credentials).
+func (s *Server) scope(si *SignIn) string {
+	if s.cfg.moderatorScopes(si) {
 		return "profile admin:read:accounts admin:write:accounts"
 	}
 	return "profile"
 }
 
+// loginState is sealed in a cookie for the trip to the instance and back. Instance
+// (the host) says where the sign-in started: the callback takes it from here only,
+// never from the query, so nobody can switch instances in the middle.
 type loginState struct {
 	State    string    `json:"s"`
 	Verifier string    `json:"v"`
+	Instance string    `json:"i"`
 	Expires  time.Time `json:"e"`
 }
 
+// handleLogin starts the sign-in on the primary instance, or on the sign-in
+// instance named by ?instance=<host> (only one the config lists).
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	st := loginState{State: randomToken(), Verifier: randomToken(), Expires: time.Now().Add(stateTTL)}
+	si := s.cfg.signIns[0]
+	if h := r.URL.Query().Get("instance"); h != "" {
+		if si = s.cfg.signInByHost(h); si == nil {
+			s.renderError(w, r, http.StatusBadRequest, "no_instance")
+			return
+		}
+	}
+	st := loginState{State: randomToken(), Verifier: randomToken(), Instance: si.host, Expires: time.Now().Add(stateTTL)}
 	raw, _ := json.Marshal(st)
 	s.setCookie(w, stateCookie, base64.RawURLEncoding.EncodeToString(s.stateBox.seal(raw, []byte("state"))), stateTTL)
 	challenge := sha256.Sum256([]byte(st.Verifier))
 	q := url.Values{
 		"response_type":         {"code"},
-		"client_id":             {s.cfg.ClientID},
+		"client_id":             {si.clientID},
 		"redirect_uri":          {s.cfg.BaseURL + "/auth/callback"},
-		"scope":                 {s.scope()},
+		"scope":                 {s.scope(si)},
 		"state":                 {st.State},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(challenge[:])},
 		"code_challenge_method": {"S256"},
 	}
-	http.Redirect(w, r, s.cfg.Instance+"/oauth/authorize?"+q.Encode(), http.StatusFound)
+	http.Redirect(w, r, si.URL+"/oauth/authorize?"+q.Encode(), http.StatusFound)
 }
 
+// handleCallback is the one redirect URI of every sign-in instance: the sealed state
+// says which instance the code is from.
 func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	c, err := r.Cookie(stateCookie)
 	if err != nil {
@@ -93,34 +110,52 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusBadRequest, "expired")
 		return
 	}
+	si := s.cfg.signInByHost(st.Instance)
+	if si == nil || st.Instance == "" {
+		s.renderError(w, r, http.StatusBadRequest, "expired") // the instance left the config meanwhile
+		return
+	}
+	// RFC 9207: an instance that names itself as the issuer must be the one the sign-in
+	// started on (a code from another instance is not exchanged here).
+	if iss := q.Get("iss"); iss != "" {
+		if u, err := url.Parse(iss); err != nil || !strings.EqualFold(u.Host, si.host) {
+			s.renderError(w, r, http.StatusBadRequest, "expired")
+			return
+		}
+	}
 	if q.Get("code") == "" {
 		s.renderError(w, r, http.StatusForbidden, "denied")
 		return
 	}
-	token, err := s.exchange(r.Context(), q.Get("code"), st.Verifier)
+	token, err := s.exchange(r.Context(), si, q.Get("code"), st.Verifier)
 	if err != nil {
-		log.Printf("token exchange: %v", err)
+		log.Printf("token exchange %s: %v", si.host, err)
 		s.renderError(w, r, http.StatusBadGateway, "instance")
 		return
 	}
-	who, err := s.whoami(r.Context(), token)
+	who, err := s.whoami(r.Context(), si, token)
 	if err != nil {
-		log.Printf("verify_credentials: %v", err)
-		s.revokeLater(token)
+		log.Printf("verify_credentials %s: %v", si.host, err)
+		s.revokeLater(si, token)
 		s.renderError(w, r, http.StatusBadGateway, "instance")
 		return
 	}
-	if len(s.visibleProfiles(who.Role)) == 0 {
-		s.revokeLater(token)
+	role := roleKey(si.key, who.Role)
+	if len(s.visibleProfiles(role)) == 0 {
+		s.revokeLater(si, token)
 		s.renderError(w, r, http.StatusForbidden, "role")
 		return
 	}
+	acct := who.Username
+	if si.key != "" {
+		acct += "@" + si.host // shown with votes, comments and the log: never mistaken for a primary account
+	}
 	id := randomToken()
-	sess := session{IDHash: hashID(id), AccountID: who.ID, Acct: who.Username, Role: who.Role, RoleChecked: time.Now(),
+	sess := session{IDHash: hashID(id), Who: ident{Inst: si.key, ID: who.ID}, Acct: acct, Role: role, RoleChecked: time.Now(),
 		Token: token, TokenHash: hashID(token), CSRF: randomToken(), Expires: time.Now().Add(sessionTTL)}
 	if err := s.db.createSession(r.Context(), s.tokenBox, sess); err != nil {
 		log.Printf("session: %v", err)
-		s.revokeLater(token)
+		s.revokeLater(si, token)
 		s.renderError(w, r, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -128,12 +163,12 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/queue", http.StatusFound)
 }
 
-func (s *Server) exchange(ctx context.Context, code, verifier string) (string, error) {
+func (s *Server) exchange(ctx context.Context, si *SignIn, code, verifier string) (string, error) {
 	form := url.Values{
-		"grant_type": {"authorization_code"}, "code": {code}, "client_id": {s.cfg.ClientID}, "client_secret": {s.cfg.ClientSecret},
-		"redirect_uri": {s.cfg.BaseURL + "/auth/callback"}, "code_verifier": {verifier}, "scope": {s.scope()},
+		"grant_type": {"authorization_code"}, "code": {code}, "client_id": {si.clientID}, "client_secret": {si.clientSecret},
+		"redirect_uri": {s.cfg.BaseURL + "/auth/callback"}, "code_verifier": {verifier}, "scope": {s.scope(si)},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.cfg.Instance+"/oauth/token", strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, si.URL+"/oauth/token", strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", err
 	}
@@ -158,6 +193,8 @@ func (s *Server) exchange(ctx context.Context, code, verifier string) (string, e
 	return out.AccessToken, nil
 }
 
+// whoami is the account as its instance reports it; Role is the role's name there
+// (roleKey makes it a key).
 type whoami struct {
 	ID       string
 	Username string
@@ -166,8 +203,8 @@ type whoami struct {
 
 var errRevoked = errors.New("token revoked")
 
-func (s *Server) whoami(ctx context.Context, token string) (whoami, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.cfg.Instance+"/api/v1/accounts/verify_credentials", nil)
+func (s *Server) whoami(ctx context.Context, si *SignIn, token string) (whoami, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, si.URL+"/api/v1/accounts/verify_credentials", nil)
 	if err != nil {
 		return whoami{}, err
 	}
@@ -203,9 +240,10 @@ func (s *Server) whoami(ctx context.Context, token string) (whoami, error) {
 	return w, nil
 }
 
-func (s *Server) revokeToken(token string) error {
-	form := url.Values{"client_id": {s.cfg.ClientID}, "client_secret": {s.cfg.ClientSecret}, "token": {token}}
-	resp, err := s.client.PostForm(s.cfg.Instance+"/oauth/revoke", form)
+// revokeToken revokes a token on the instance that issued it, with that instance's app.
+func (s *Server) revokeToken(si *SignIn, token string) error {
+	form := url.Values{"client_id": {si.clientID}, "client_secret": {si.clientSecret}, "token": {token}}
+	resp, err := s.client.PostForm(si.URL+"/oauth/revoke", form)
 	if err != nil {
 		return err
 	}
@@ -217,9 +255,9 @@ func (s *Server) revokeToken(token string) error {
 }
 
 // revokeLater is for a token that never became a session.
-func (s *Server) revokeLater(token string) {
-	if err := s.revokeToken(token); err != nil {
-		log.Printf("revoke: %v", err)
+func (s *Server) revokeLater(si *SignIn, token string) {
+	if err := s.revokeToken(si, token); err != nil {
+		log.Printf("revoke %s: %v", si.host, err)
 	}
 }
 
@@ -256,21 +294,28 @@ func (s *Server) current(w http.ResponseWriter, r *http.Request) (session, bool,
 	return sess, true, false
 }
 
-// recheck re-reads the role from the instance when it is older than a minute.
-// alive is false, and the session ends, when the token or the role is gone.
+// recheck re-reads the role from the person's own instance when it is older than a
+// minute. alive is false, and the session ends, when the token or the role is gone,
+// or the instance is no longer in the config.
 func (s *Server) recheck(ctx context.Context, sess session) (session, bool, error) {
 	if time.Since(sess.RoleChecked) <= roleRecheck {
 		return sess, true, nil
 	}
-	who, err := s.whoami(ctx, sess.Token)
+	si := s.cfg.signInByKey(sess.Who.Inst)
+	if si == nil {
+		s.db.expireSession(ctx, sess.IDHash)
+		return session{}, false, nil
+	}
+	who, err := s.whoami(ctx, si, sess.Token)
+	role := roleKey(si.key, who.Role)
 	switch {
-	case errors.Is(err, errRevoked) || err == nil && (who.ID != sess.AccountID || len(s.visibleProfiles(who.Role)) == 0):
+	case errors.Is(err, errRevoked) || err == nil && (who.ID != sess.Who.ID || len(s.visibleProfiles(role)) == 0):
 		s.db.expireSession(ctx, sess.IDHash)
 		return session{}, false, nil
 	case err != nil:
 		return session{}, false, err
 	}
-	sess.Role = who.Role
+	sess.Role = role
 	if err := s.db.updateRole(ctx, sess.IDHash, sess.Role); err != nil {
 		log.Printf("session: %v", err)
 	}
@@ -319,13 +364,13 @@ func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request, sess sess
 			case "create":
 				s.makeAPIToken(r, sess, &tv)
 			case "revoke":
-				if err := s.db.revokeAPIToken(r.Context(), sess.AccountID, r.PostFormValue("id")); err != nil {
+				if err := s.db.revokeAPIToken(r.Context(), sess.Who, r.PostFormValue("id")); err != nil {
 					log.Printf("api token revoke: %v", err)
 					tv.Error = "token_failed"
 				}
 			}
 		}
-		mine, err := s.db.apiTokens(r.Context(), sess.AccountID)
+		mine, err := s.db.apiTokens(r.Context(), sess.Who)
 		if err != nil {
 			log.Printf("api tokens: %v", err)
 			tv.Error = "token_failed"
@@ -364,7 +409,7 @@ func (s *Server) makeAPIToken(r *http.Request, sess session, tv *auth.WebTokenVi
 			scopes = append(scopes, sc)
 		}
 	}
-	if mine, err := s.db.apiTokens(r.Context(), sess.AccountID); err != nil {
+	if mine, err := s.db.apiTokens(r.Context(), sess.Who); err != nil {
 		tv.Error = "token_failed"
 		return
 	} else if len(mine) >= maxAPITokens {
@@ -374,7 +419,7 @@ func (s *Server) makeAPIToken(r *http.Request, sess session, tv *auth.WebTokenVi
 	id := randomToken()
 	// Keyed by the prefixed token, so the browser-cookie path (hashID of the raw
 	// cookie value) can never resolve to an API session and mint more tokens.
-	tok := session{IDHash: hashID(apiTokenPrefix + id), AccountID: sess.AccountID, Acct: sess.Acct, Role: sess.Role, RoleChecked: sess.RoleChecked,
+	tok := session{IDHash: hashID(apiTokenPrefix + id), Who: sess.Who, Acct: sess.Acct, Role: sess.Role, RoleChecked: sess.RoleChecked,
 		Token: sess.Token, TokenHash: sess.TokenHash, CSRF: randomToken(), Expires: time.Now().Add(time.Duration(days) * 24 * time.Hour),
 		Kind: kindAPI, Name: name, Scopes: scopes}
 	if err := s.db.createSession(r.Context(), s.tokenBox, tok); err != nil {
@@ -400,7 +445,14 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, sess sessi
 }
 
 func (s *Server) sweep(ctx context.Context) {
-	if err := s.db.finishSessions(ctx, s.tokenBox, s.revokeToken); err != nil {
+	revoke := func(inst, token string) error {
+		si := s.cfg.signInByKey(inst)
+		if si == nil {
+			return nil // the instance left the config: nothing to revoke it with, so just forget the session
+		}
+		return s.revokeToken(si, token)
+	}
+	if err := s.db.finishSessions(ctx, s.tokenBox, revoke); err != nil {
 		log.Printf("sweep: %v", err)
 	}
 	// Questions and handled messages are only needed while answers may come.

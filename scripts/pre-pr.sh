@@ -21,7 +21,8 @@ PG_ENV='POSTGRES_PASSWORD=admin'
 # environment of the test containers, one VAR=value per line (the database answers as `postgres`)
 TEST_ENV='APROVA_TEST_DB_HOST=postgres
 APROVA_TEST_DB_PORT=5432
-APROVA_TEST_DB_NAME=aprova_test'
+APROVA_TEST_DB_NAME=aprova_test
+APROVA_TEST_DB_OWNER_PASSWORD=admin'
 # runs once the database is up (create roles, load a schema); $PG is the container
 pg_setup() {
 	docker exec "$PG" psql -q -U postgres -c "CREATE ROLE aprova LOGIN PASSWORD 'aprova'" -c "CREATE DATABASE aprova_test" &&
