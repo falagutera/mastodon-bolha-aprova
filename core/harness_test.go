@@ -290,14 +290,18 @@ func (g *gitlabFake) add(id, username, email string) {
 }
 
 type mailCatcher struct {
-	mu   sync.Mutex
-	sent []Message
-	fail bool
+	mu     sync.Mutex
+	sent   []Message
+	fail   bool
+	onSend func(Message) // runs before a message is taken, outside the lock
 }
 
 func (m *mailCatcher) Send(_ context.Context, msg Message) error {
 	if err := msg.validate(); err != nil {
 		return err
+	}
+	if m.onSend != nil {
+		m.onSend(msg)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

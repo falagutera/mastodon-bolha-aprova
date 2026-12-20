@@ -218,10 +218,26 @@ func (s *Server) moduleFailed(w http.ResponseWriter, r *http.Request, svc *servi
 }
 
 // text reads a form field. Every form handler is behind Server.action, which
-// has already parsed the body under a size limit, so it reads r.PostForm.
-func text(r *http.Request, field string) (string, bool) {
-	v := strings.TrimSpace(r.PostForm.Get(field))
-	return v, utf8.RuneCountInString(v) <= maxText && utf8.ValidString(v)
+// has already parsed the body under a size limit, so it reads r.PostForm. The
+// second value is a form error key, empty when the text is fine.
+func text(r *http.Request, field string) (string, string) {
+	return cleanText(r.PostForm.Get(field))
+}
+
+// cleanText is the one check for text people write (comments, reasons, answers), from
+// the pages and the API: valid UTF-8, at most maxText characters, and no control
+// characters but newline and tab. A browser sends a textarea's newlines as CRLF, so
+// CR before LF (or alone) becomes LF first. NUL in particular would abort the write
+// to PostgreSQL. The error is "too_long" or "bad_text".
+func cleanText(v string) (string, string) {
+	v = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(v, "\r\n", "\n"), "\r", "\n"))
+	switch {
+	case !utf8.ValidString(v) || strings.ContainsFunc(v, func(c rune) bool { return (c < 0x20 && c != '\n' && c != '\t') || c == 0x7f }):
+		return "", "bad_text"
+	case utf8.RuneCountInString(v) > maxText:
+		return "", "too_long"
+	}
+	return v, ""
 }
 
 var errFailed = errors.New("action failed")
@@ -233,6 +249,9 @@ type outcome struct {
 	notify    string // Mattermost text, sent after the commit
 	mailTo    string // send the applicant an e-mail after the commit
 	mailKind  string // "reject" or "approve"
+	// ask is the question to the applicant, sent after the commit: its asked row, the
+	// comment and the waiting state are in the database before the applicant can answer.
+	ask *Message
 }
 
 // approved is the outcome of an approval: the approval e-mail goes after the
@@ -253,9 +272,9 @@ func (s *Server) handleAct(kind string) authed {
 		}
 		id := r.PathValue("id")
 		back := "/r/" + url.PathEscape(svc.id) + "/" + url.PathEscape(id)
-		body, ok := text(r, "body")
-		if !ok {
-			http.Redirect(w, r, back+"?error=too_long", http.StatusSeeOther)
+		body, bad := text(r, "body")
+		if bad != "" {
+			http.Redirect(w, r, back+"?error="+bad, http.StatusSeeOther)
 			return
 		}
 		out, err := s.act(r.Context(), sess, svc, id, kind, body, r.PostForm.Get("verdict"))
@@ -334,7 +353,7 @@ func (s *Server) editComment(ctx context.Context, sess session, svc *service, id
 	if body == "" {
 		return "empty", nil
 	}
-	e := auditEntry{ActorID: sess.AccountID, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id, RequestID: id}
+	e := auditEntry{ActorID: sess.AccountID, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id, RequestID: id, Via: sess.via()}
 	return "", s.db.editComment(ctx, e, cid, body)
 }
 
@@ -345,9 +364,9 @@ func (s *Server) handleEdit(w http.ResponseWriter, r *http.Request, sess session
 	}
 	id := r.PathValue("id")
 	back := "/r/" + url.PathEscape(svc.id) + "/" + url.PathEscape(id)
-	body, ok := text(r, "body")
-	if !ok {
-		http.Redirect(w, r, back+"?error=too_long#discussion", http.StatusSeeOther)
+	body, bad := text(r, "body")
+	if bad != "" {
+		http.Redirect(w, r, back+"?error="+bad+"#discussion", http.StatusSeeOther)
 		return
 	}
 	formErr, err := s.editComment(r.Context(), sess, svc, id, r.PostForm.Get("comment"), body)
@@ -372,7 +391,7 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 	fail := func(key string) (outcome, error) { return outcome{formError: key}, errFailed }
 	entry := func(action, detail, result string) auditEntry {
 		return auditEntry{ActorID: sess.AccountID, ActorAcct: sess.Acct, Profile: p.id, Service: svc.id, RequestID: st.RequestID,
-			Username: q.Username, Action: action, Detail: detail, Result: result}
+			Username: q.Username, Action: action, Detail: detail, Result: result, Via: sess.via()}
 	}
 	switch kind {
 	case "comment":
@@ -403,10 +422,16 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 		}
 		out := outcome{done: "reviewed"}
 		if verdict == verdictInfo {
-			if err := s.askApplicant(ctx, tx, p, svc, st, q, body); err != nil {
+			// Built (and refused when there is no mail) here; sent once all this is committed.
+			m, err := s.trackedMail(p, svc, q, "info", body)
+			if err == nil {
+				err = recordAsked(ctx, tx, svc, st, q, m)
+			}
+			if err != nil {
 				log.Printf("info mail: %v", err)
 				return fail("mail")
 			}
+			out.ask = &m
 			if err := setAwaiting(ctx, tx, st, true); err != nil {
 				return outcome{}, err
 			}
@@ -629,16 +654,6 @@ func (s *Server) execute(ctx context.Context, tx pgx.Tx, svc *service, sess sess
 	return "ok", setDecision(ctx, tx, st, decision, sess.Acct)
 }
 
-// askApplicant e-mails the question and remembers its Message-ID and the
-// applicant's address (hashed) so the answer can find its way back.
-func (s *Server) askApplicant(ctx context.Context, tx pgx.Tx, p *Profile, svc *service, st reqState, q module.Request, question string) error {
-	m, err := s.trackedMail(p, svc, q, "info", question)
-	if err != nil {
-		return err
-	}
-	return s.sendTracked(ctx, tx, svc, st, q, m)
-}
-
 // trackedMail builds an e-mail to the applicant that their reply (or its bounce)
 // can be matched back to.
 func (s *Server) trackedMail(p *Profile, svc *service, q module.Request, kind, question string) (Message, error) {
@@ -659,8 +674,7 @@ func (s *Server) trackedMail(p *Profile, svc *service, q module.Request, kind, q
 // sendTracked records the message in asked (so readReplies attaches the answer
 // and readBounces flags a bounce) and sends it.
 func (s *Server) sendTracked(ctx context.Context, tx pgx.Tx, svc *service, st reqState, q module.Request, m Message) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO asked (message_id, email_hash, service, request_id, username, round)
-		VALUES ($1, $2, $3, $4, $5, $6)`, m.MessageID, emailHash(q.Email), svc.id, q.ID, q.Username, st.Round); err != nil {
+	if err := recordAsked(ctx, tx, svc, st, q, m); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -668,9 +682,55 @@ func (s *Server) sendTracked(ctx context.Context, tx pgx.Tx, svc *service, st re
 	return s.mailer.Send(ctx, m)
 }
 
+// recordAsked remembers a message to the applicant (its Message-ID, and the address
+// only as a hash), so the answer or a bounce finds its way back.
+func recordAsked(ctx context.Context, tx pgx.Tx, svc *service, st reqState, q module.Request, m Message) error {
+	_, err := tx.Exec(ctx, `INSERT INTO asked (message_id, email_hash, service, request_id, username, round)
+		VALUES ($1, $2, $3, $4, $5, $6)`, m.MessageID, emailHash(q.Email), svc.id, q.ID, q.Username, st.Round)
+	return err
+}
+
+// sendQuestion e-mails a question already committed. When the e-mail fails, aprova stops
+// waiting for an answer (else the unanswered deadline would reject someone who never got
+// the question) and forgets the message; the question stays in the discussion and the
+// failure in the log.
+func (s *Server) sendQuestion(ctx context.Context, sess session, svc *service, q module.Request, out *outcome) {
+	mctx, cancel := context.WithTimeout(ctx, time.Minute)
+	err := s.mailer.Send(mctx, *out.ask)
+	cancel()
+	if err == nil {
+		return
+	}
+	log.Printf("info mail: %v", err)
+	out.done = "ask_failed"
+	tx, err := s.db.pool.Begin(ctx)
+	if err == nil {
+		defer tx.Rollback(ctx)
+		var at time.Time
+		if err = tx.QueryRow(ctx, `DELETE FROM asked WHERE message_id = $1 RETURNING at`, out.ask.MessageID).Scan(&at); err == nil {
+			_, err = tx.Exec(ctx, `UPDATE requests SET awaiting_since = NULL, updated_at = now()
+				WHERE service = $1 AND request_id = $2 AND awaiting_since IS NOT NULL
+				AND NOT EXISTS (SELECT 1 FROM asked WHERE service = $1 AND request_id = $2 AND at > $3)`, svc.id, q.ID, at)
+		}
+		if err == nil {
+			err = audit(ctx, tx, auditEntry{ActorID: sess.AccountID, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id,
+				RequestID: q.ID, Username: q.Username, Action: "info_mail", Result: "failed", Via: sess.via()})
+		}
+		if err == nil {
+			err = tx.Commit(ctx)
+		}
+	}
+	if err != nil {
+		log.Printf("info mail undo: %v", err)
+	}
+}
+
 // after does what must not run inside the transaction: e-mail and Mattermost.
 func (s *Server) after(ctx context.Context, sess session, svc *service, q module.Request, out *outcome) {
 	ctx = context.WithoutCancel(ctx)
+	if out.ask != nil {
+		s.sendQuestion(ctx, sess, svc, q, out)
+	}
 	if out.mailTo != "" {
 		m, err := applicantMail(svc.profile, out.mailKind, mailData{Username: q.Username, Service: svc.cfg.Name, URL: svc.cfg.publicURL()}, out.mailTo)
 		if err == nil {
@@ -687,7 +747,7 @@ func (s *Server) after(ctx context.Context, sess session, svc *service, q module
 			}
 		}
 		s.auditAlone(ctx, auditEntry{ActorID: sess.AccountID, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id,
-			RequestID: q.ID, Username: q.Username, Action: out.mailKind + "_mail", Result: result})
+			RequestID: q.ID, Username: q.Username, Action: out.mailKind + "_mail", Result: result, Via: sess.via()})
 	}
 	if out.notify != "" {
 		t := strs(s.cfg.Lang)
@@ -729,8 +789,12 @@ func (s *Server) handleBulkReject(w http.ResponseWriter, r *http.Request, sess s
 		s.renderError(w, r, http.StatusForbidden, "forbidden")
 		return
 	}
-	reason, ok := text(r, "body")
-	if !ok || reason == "" {
+	reason, bad := text(r, "body")
+	if bad != "" {
+		http.Redirect(w, r, "/queue?done=bulk&error="+bad, http.StatusSeeOther)
+		return
+	}
+	if reason == "" {
 		http.Redirect(w, r, "/queue?done=bulk&error=reason_required", http.StatusSeeOther)
 		return
 	}

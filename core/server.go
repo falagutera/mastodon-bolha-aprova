@@ -412,7 +412,7 @@ type viewData struct {
 	APIPage      apidocs.Page // /api-docs
 }
 
-var flashes = []string{"prefs", "approved", "rejected", "reviewed", "escalated", "deescalated", "answered", "commented", "asked", "gone", "already", "bulk", "mail_failed", "no_mail", "edited"}
+var flashes = []string{"prefs", "approved", "rejected", "reviewed", "escalated", "deescalated", "answered", "commented", "asked", "gone", "already", "bulk", "mail_failed", "no_mail", "edited", "ask_failed"}
 
 func (s *Server) view(r *http.Request, sess session, nav string) viewData {
 	lang := language(r, s.cfg.Lang)

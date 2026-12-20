@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
 	gapi "gitlab.gutocarvalho.net/open/gcn/goweb/api"
@@ -40,6 +39,7 @@ var apiMessages = map[string]string{
 	"unauthorized":     "the service refused aprova's token",
 	"bad_json":         "the body must be a JSON object with the fields in the document",
 	"too_long":         "the text is too long",
+	"bad_text":         "the text has control characters (only newline and tab) or is not UTF-8",
 	"email":            "email: one address, up to 320 characters",
 	"not_your_comment": "only the author edits a comment",
 }
@@ -204,9 +204,9 @@ func (s *Server) apiRoutes(mux *http.ServeMux) *gapi.Router {
 			apiError(w, http.StatusBadRequest, "bad_json")
 			return
 		}
-		in.Body = strings.TrimSpace(in.Body)
-		if utf8.RuneCountInString(in.Body) > maxText || !utf8.ValidString(in.Body) {
-			apiError(w, http.StatusBadRequest, "too_long")
+		var bad string
+		if in.Body, bad = cleanText(in.Body); bad != "" {
+			apiError(w, http.StatusBadRequest, bad)
 			return
 		}
 		out, err := s.act(r.Context(), sess, svc, r.PathValue("id"), action, in.Body, in.Verdict)
@@ -233,9 +233,9 @@ func (s *Server) apiRoutes(mux *http.ServeMux) *gapi.Router {
 			apiError(w, http.StatusBadRequest, "bad_json")
 			return
 		}
-		in.Body = strings.TrimSpace(in.Body)
-		if utf8.RuneCountInString(in.Body) > maxText || !utf8.ValidString(in.Body) {
-			apiError(w, http.StatusBadRequest, "too_long")
+		var bad string
+		if in.Body, bad = cleanText(in.Body); bad != "" {
+			apiError(w, http.StatusBadRequest, bad)
 			return
 		}
 		formErr, err := s.editComment(r.Context(), sess, svc, r.PathValue("id"), r.PathValue("comment"), in.Body)

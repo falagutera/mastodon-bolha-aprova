@@ -286,18 +286,35 @@ func TestAskingTheApplicantStartsANewRound(t *testing.T) {
 	}
 }
 
+// The question goes out after the commit; when the e-mail fails, aprova doesn't wait for an
+// answer (the unanswered deadline would reject someone who was never asked) and forgets it.
 func TestMailFailureChangesNothing(t *testing.T) {
 	w := newWorld(t)
 	id := uniq()
 	w.bolha.add(id, "gil", "gil@example.org", "music")
 	w.mail.fail = true
 	p1 := w.login("p1")
-	if loc := p1.review("bolha-us", id, "info", "Tell us more?"); !strings.Contains(loc, "error=mail") {
+	if loc := p1.review("bolha-us", id, "info", "Tell us more?"); !strings.Contains(loc, "done=ask_failed") {
 		t.Errorf("info with mail down: %s", loc)
 	}
 	st, _ := w.srv.db.state(context.Background(), "bolha-us", id)
 	if st.AwaitingSince != nil {
 		t.Error("marked waiting though the mail failed")
+	}
+	var asked, logged int
+	w.srv.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM asked WHERE request_id = $1`, id).Scan(&asked)
+	w.srv.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE request_id = $1 AND action = 'info_mail' AND result = 'failed'`, id).Scan(&logged)
+	if asked != 0 || logged != 1 {
+		t.Errorf("asked rows %d, failure logged %d", asked, logged)
+	}
+	// No mail set up for the profile at all: refused before anything is written.
+	w2 := newWorldWith(t, func(c string) string {
+		return strings.Replace(c, `mail: { from: "aprova@bolha.example", reply_to: "cadastro@bolha.example", approve: true }`, `mail: {}`, 1)
+	}, nil)
+	id2 := uniq()
+	w2.bolha.add(id2, "gil", "gil@example.org", "music")
+	if loc := w2.login("p1").review("bolha-us", id2, "info", "Tell us more?"); !strings.Contains(loc, "error=mail") {
+		t.Errorf("info with no mail: %s", loc)
 	}
 }
 

@@ -140,3 +140,7 @@ UPDATE sessions SET kind = 'api', name = COALESCE(NULLIF(name, ''), 'old token')
 -- Re-apply this file after the new image is out: a token the old image made meanwhile has
 -- NULL scopes until then (it only reads).
 UPDATE sessions SET scopes = ARRAY['read', 'requests:act'] WHERE kind = 'api' AND scopes IS NULL;
+
+-- 0.25.0: the audit log says how an action came: '' from the panel, 'api:<token id>'
+-- through an API token (the id /api-docs shows).
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS via text NOT NULL DEFAULT '';

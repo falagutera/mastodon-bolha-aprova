@@ -79,6 +79,15 @@ const (
 	scopeRead = "read"
 )
 
+// via is what the audit log records about how the session acts: "api:<token id>" for an
+// API token, "" for the panel.
+func (sess session) via() string {
+	if sess.Kind == kindAPI && len(sess.IDHash) >= 16 {
+		return "api:" + sess.IDHash[:16]
+	}
+	return ""
+}
+
 // can says whether the session may use scope. A browser session does what its role does.
 func (sess session) can(scope string) bool {
 	return sess.Kind == kindWeb || slices.Contains(sess.Scopes, scope)
@@ -525,33 +534,36 @@ func (s *store) setDMOff(ctx context.Context, acct string, off bool) error {
 // ---- audit
 
 type auditEntry struct {
-	ActorID   string    `json:"-"`
-	ActorAcct string    `json:"actor_acct"`
-	Profile   string    `json:"profile"`
-	Service   string    `json:"service"`
-	RequestID string    `json:"request_id"`
-	Username  string    `json:"username"`
-	Action    string    `json:"action"`
-	Detail    string    `json:"detail"`
-	Result    string    `json:"result"`
-	At        time.Time `json:"at"`
+	ActorID   string `json:"-"`
+	ActorAcct string `json:"actor_acct"`
+	Profile   string `json:"profile"`
+	Service   string `json:"service"`
+	RequestID string `json:"request_id"`
+	Username  string `json:"username"`
+	Action    string `json:"action"`
+	Detail    string `json:"detail"`
+	Result    string `json:"result"`
+	// Via is how the action came: "" from the panel, "api:<token id>" through an API
+	// token (the id /api-docs shows), so a leaked token's actions can be found.
+	Via string    `json:"via"`
+	At  time.Time `json:"at"`
 }
 
 func audit(ctx context.Context, tx pgx.Tx, e auditEntry) error {
-	_, err := tx.Exec(ctx, `INSERT INTO audit_log (actor_id, actor_acct, profile, service, request_id, username, action, detail, result)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		e.ActorID, e.ActorAcct, e.Profile, e.Service, e.RequestID, e.Username, e.Action, e.Detail, e.Result)
+	_, err := tx.Exec(ctx, `INSERT INTO audit_log (actor_id, actor_acct, profile, service, request_id, username, action, detail, result, via)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		e.ActorID, e.ActorAcct, e.Profile, e.Service, e.RequestID, e.Username, e.Action, e.Detail, e.Result, e.Via)
 	return err
 }
 
 func (s *store) auditLog(ctx context.Context, profiles []string, limit int) ([]auditEntry, error) {
-	rows, err := s.pool.Query(ctx, `SELECT at, actor_acct, profile, service, request_id, username, action, detail, result
+	rows, err := s.pool.Query(ctx, `SELECT at, actor_acct, profile, service, request_id, username, action, detail, result, via
 		FROM audit_log WHERE profile = ANY($1) ORDER BY id DESC LIMIT $2`, profiles, limit)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (auditEntry, error) {
 		var e auditEntry
-		return e, r.Scan(&e.At, &e.ActorAcct, &e.Profile, &e.Service, &e.RequestID, &e.Username, &e.Action, &e.Detail, &e.Result)
+		return e, r.Scan(&e.At, &e.ActorAcct, &e.Profile, &e.Service, &e.RequestID, &e.Username, &e.Action, &e.Detail, &e.Result, &e.Via)
 	})
 }

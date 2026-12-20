@@ -142,7 +142,7 @@ paths:
                 body: { type: string, description: "reason, answer or comment" }
       responses:
         "200":
-          description: "result: reviewed, asked, approved, rejected, escalated, deescalated, commented, answered, already (decided before) or gone (no longer pending in the app)."
+          description: "result: reviewed, asked, ask_failed (the question e-mail failed: nothing is awaited), approved, rejected, escalated, deescalated, commented, answered, already (decided before) or gone (no longer pending in the app)."
           content:
             application/json:
               schema:
@@ -188,7 +188,7 @@ paths:
                 required: [version, entries]
                 properties:
                   version: { type: string }
-                  entries: { type: [array, "null"], items: { type: object } }
+                  entries: { type: [array, "null"], items: { type: object, description: "at, actor_acct, profile, service, request_id, username, action, detail, result, and via: empty from the panel, api:<token id> through an API token" } }
         "401": { $ref: "#/components/responses/Unauthorized" }
 components:
   securitySchemes:
@@ -201,7 +201,7 @@ components:
       type: object
       required: [error]
       properties:
-        error: { type: string, description: "missing_token, bad_token, not_found, forbidden, bad_json, too_long, reason_required..." }
+        error: { type: string, description: "missing_token, bad_token, not_found, forbidden, bad_json, too_long, bad_text, reason_required..." }
         message: { type: string }
     Item:
       type: object
