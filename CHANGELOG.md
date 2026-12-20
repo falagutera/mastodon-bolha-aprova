@@ -3,6 +3,18 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.25.0 — 2026-12-20
+
+- **Apply `schema.sql` as the database owner before starting this version, and once more after it is running.** It adds `sessions.scopes` and `audit_log.via`, turns tokens made on the old `/api-token` page into listed API tokens, and gives every existing API token `read` and `requests:act`. The second run catches tokens the old version made during the rollout.
+- **API tokens have scopes, and they are enforced.** A token always reads (`read`); it votes, decides, escalates, answers and comments only if you tick `requests:act` when making it on `/api-docs`. Every `POST` and `PATCH` route checks it and answers 403 `forbidden` without it. The list on `/api-docs` shows each token's scopes. **Tokens made before 0.25.0 keep `read` and `requests:act`**, so no integration stops; make a read-only token for anything that only reads, and revoke the old one.
+- **Tokens made before 0.24.0** (on the old `/api-token` page) now show on `/api-docs` as "old token" and can be revoked; they count toward the 10 tokens. A bearer token only finds API tokens, and a browser cookie only browser sessions.
+- **Request ids must be canonical.** Mastodon, GitLab and Lemmy read `0123` as account 123, while aprova keeps a request's votes and escalation under the id it was given, so a moderator could decide an escalated sign-up through such an alias. Every module refuses ids with a leading zero (the agent protocol too), and aprova refuses an answer from the app about another account.
+- **The sign-in is rate-limited per client IP:** `/login` and `/auth/callback` take a burst of 20 requests, then one every 15 seconds, and answer 429 past that, so nobody can make aprova flood the instance's `/oauth/token`. Behind a proxy, set **`APROVA_TRUSTED_PROXIES`** (e.g. `10.42.0.0/16`) so the limit counts each client, not the proxy.
+- **Questions to the applicant go out after they are saved.** If the e-mail fails, aprova no longer waits for an answer (so the unanswered deadline can't reject someone who was never asked), says so, and logs it.
+- Comments, reasons and answers refuse control characters other than newline and tab (`bad_text`), on the pages and in the API.
+- **The log shows actions taken with an API token** (`via`: `api:<token id>`, the id `/api-docs` lists), on the log page and in `GET /api/v1/audit`.
+- The API page no longer says signing out on the instance ends a token: it doesn't. To end one, revoke it on `/api-docs`, or revoke aprova under Preferences → Authorized apps on the instance.
+
 ## 0.24.1 — 2026-12-20
 
 - **The API page reads better** (goweb v0.23.1, open/gcn/ui 0.5.0): the routes legend is its own card (methods and scope, with `public`), scopes and errors have color (each scope with a short name and a read or write tag, each error colored by family, the error body as a real example), the examples are syntax-highlighted on the server, and the errors card follows the page's language.

@@ -192,7 +192,7 @@ The API follows the same rules as the pages: you see only the profiles your role
 | `GET /api/v1/requests/{service}/{id}` | One request: checks, reviews, tally, discussion, what you may do |
 | `POST /api/v1/requests/{service}/{id}/{action}` | An action (below); JSON body `{"verdict": "...", "body": "..."}` |
 | `PATCH /api/v1/requests/{service}/{id}/comments/{comment}` | Fix the text of one of your own comments; JSON body `{"body": "..."}` |
-| `GET /api/v1/audit` | Decision log of the visible profiles (latest 300 entries) |
+| `GET /api/v1/audit` | Decision log of the visible profiles (latest 300 entries); `via` is `api:<token id>` for an action taken with a token, empty from the panel |
 
 `{service}` is the service id from the configuration (`services:` keys; in the queue, `profiles[].services[].id`) and `{id}` is the request id in that app (`items[].id`).
 
