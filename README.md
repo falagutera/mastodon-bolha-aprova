@@ -150,7 +150,8 @@ The compose uses `registry.gutocarvalho.net/images/aprova:latest` unless `APROVA
 ### Settings
 
 - [`config.example.yaml`](config.example.yaml): the instance, the services, the profiles (roles, quorum, checks) and the e-mail texts, each one commented. It is the file `APROVA_CONFIG` names.
-- [`.env.example`](.env.example): the secrets only, each one named by the config.
+- [`.env.example`](.env.example): the secrets only, each one named by the config, plus a few settings of the process.
+- **Behind a proxy, set `APROVA_TRUSTED_PROXIES`** (e.g. `10.42.0.0/16`): the addresses of the proxies in front of aprova, whose `X-Forwarded-For` names the client. `/login` and `/auth/callback` are rate-limited per client IP (a burst of 20 requests, then one every 15 seconds; 429 past that), so the sign-in can't be used to flood the instance's `/oauth/token`. Without the setting the header is ignored and every client behind the proxy shares one limit.
 - More apps to approve: [Modules](#modules) and [The agent](#the-agent).
 
 ### Other ways to run
@@ -218,8 +219,8 @@ Errors come as `{"error": "code", "message": "..."}` (goweb's standard body; pro
 | Status | Code | |
 |---|---|---|
 | 401 | `missing_token`, `bad_token` | No aprova token, or expired, revoked or the role was lost |
-| 400 | `bad_json`, `too_long`, `email` | Body not JSON, text over the limit, bad `email` in search |
-| 403 | `forbidden`, `unauthorized`, `not_your_comment` | Your role can't do that; the app refused the credentials; not your comment |
+| 400 | `bad_json`, `too_long`, `bad_text`, `email` | Body not JSON, text over the limit, text with control characters (only newline and tab) or not UTF-8, bad `email` in search |
+| 403 | `forbidden`, `unauthorized`, `not_your_comment` | Your role can't do that, or the token has no `requests:act` for a write; the app refused the credentials; not your comment |
 | 404 | `not_found` | Unknown service, request, action, or a profile you don't see |
 | 422 | `empty`, `reason_required`, `question_required`, `note_required`, `why_required`, `bad_verdict`, `not_waiting`, `mail` | Something the request needs; fix it and send again |
 | 502 / 503 | `instance`, `unavailable` | The instance or the database didn't answer; try again |

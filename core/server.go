@@ -60,6 +60,7 @@ type Server struct {
 	bounce    Inbox // the sender mailbox, read for delivery-status notifications
 	mm        *mattermost
 	now       func() time.Time // for tests; nil means time.Now
+	signIn    *rateLimit       // /login and /auth/callback, per client IP
 }
 
 // Options lets tests swap what reaches the outside.
@@ -98,7 +99,8 @@ func New(ctx context.Context, cfg *Config, opt Options) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{cfg: cfg, db: db, tmpl: tmpl, client: client, services: map[string]*service{}, tokenBox: tokenBox, stateBox: stateBox,
-		checks: newChecker(cfg.Checks), mailer: opt.Mailer, mm: &mattermost{client: client}, now: opt.Now}
+		checks: newChecker(cfg.Checks), mailer: opt.Mailer, mm: &mattermost{client: client}, now: opt.Now,
+		signIn: newRateLimit(signInBurst, signInEvery, opt.Now)}
 	if opt.MX != nil {
 		s.checks.lookupMX = opt.MX
 	}
@@ -324,8 +326,8 @@ func (s *Server) Handler() http.Handler {
 	assets, _ := fs.Sub(assetFS, "assets")
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServerFS(assets)))
 	mux.HandleFunc("GET /{$}", s.handleIndex)
-	mux.HandleFunc("GET /login", s.handleLogin)
-	mux.HandleFunc("GET /auth/callback", s.handleCallback)
+	mux.HandleFunc("GET /login", s.limitSignIn(s.handleLogin))
+	mux.HandleFunc("GET /auth/callback", s.limitSignIn(s.handleCallback))
 	mux.HandleFunc("POST /logout", s.action(s.handleLogout))
 	// the API page: public docs; signed in, the person's own tokens (auth.go handleAPIDocs)
 	mux.HandleFunc("GET /api-docs", func(w http.ResponseWriter, r *http.Request) {

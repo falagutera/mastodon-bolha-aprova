@@ -5,6 +5,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
@@ -55,7 +57,11 @@ type Config struct {
 	// TeamChat is an optional https link to the moderators' chat (e.g. a group
 	// invite), shown in the panel only to signed-in moderators. It comes from the
 	// environment, not the YAML, so a public config repo never carries the invite.
-	TeamChat       string
+	TeamChat string
+	// trustedProxies (APROVA_TRUSTED_PROXIES, e.g. "10.42.0.0/16,127.0.0.1"): the proxies
+	// in front of aprova whose X-Forwarded-For names the client, for the sign-in rate
+	// limit. Empty: the peer address counts, so behind a proxy every client shares one.
+	trustedProxies []netip.Prefix
 	SMTPTLS        string
 	Listen         string
 	instanceHost   string
@@ -207,6 +213,10 @@ func ParseConfig(raw []byte, getenv func(string) string) (*Config, error) {
 	c.SMTPTLS = get("APROVA_SMTP_TLS", "starttls")
 	c.IMAPHost, c.IMAPPort, c.IMAPUser, c.IMAPPass = getenv("APROVA_IMAP_HOST"), get("APROVA_IMAP_PORT", "993"), getenv("APROVA_IMAP_USER"), getenv("APROVA_IMAP_PASSWORD")
 	c.TeamChat = getenv("APROVA_TEAM_CHAT")
+	var err error
+	if c.trustedProxies, err = auth.ParseProxies(getenv("APROVA_TRUSTED_PROXIES")); err != nil {
+		return nil, fmt.Errorf("APROVA_TRUSTED_PROXIES: %w", err)
+	}
 	c.Listen = get("APROVA_LISTEN", ":8080")
 	if c.Timezone == "" {
 		c.Timezone = "America/Sao_Paulo"
