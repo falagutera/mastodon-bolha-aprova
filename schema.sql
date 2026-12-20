@@ -124,3 +124,19 @@ CREATE TABLE IF NOT EXISTS inbound (
   at         timestamptz NOT NULL DEFAULT now()
 );
 GRANT SELECT, INSERT, DELETE ON asked, inbound TO aprova;
+
+-- 0.25.0: API tokens carry their scopes: read always, requests:act (vote, decide,
+-- comment) only when the person ticked it. NULL reads only, and the app never writes NULL
+-- for a token.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS scopes text[];
+-- Tokens made on the old /api-token page (0.18.0 to 0.23.x) were stored as kind 'web', so
+-- /api-docs didn't list them and nobody could revoke them. A browser session lasts 8
+-- hours (expires = created + 8 h), a token 1 to 30 days. For rows older than 0.24.0,
+-- created is when that version's ALTER ran, which only makes them look younger: any row
+-- still alive more than 9 hours after it is a token. Matches nothing on a second run.
+UPDATE sessions SET kind = 'api', name = COALESCE(NULLIF(name, ''), 'old token')
+  WHERE kind = 'web' AND expires > created + interval '9 hours';
+-- Tokens made before 0.25.0 could read and act. They keep both, so no integration stops.
+-- Re-apply this file after the new image is out: a token the old image made meanwhile has
+-- NULL scopes until then (it only reads).
+UPDATE sessions SET scopes = ARRAY['read', 'requests:act'] WHERE kind = 'api' AND scopes IS NULL;

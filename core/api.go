@@ -36,7 +36,7 @@ var apiMessages = map[string]string{
 	"unavailable":      "aprova's database or a service did not answer",
 	"instance":         "the instance did not answer the role check",
 	"not_found":        "no such request, or not in a profile you see",
-	"forbidden":        "your role can't do that here",
+	"forbidden":        "your role, or this token's scopes, can't do that here (writes need requests:act)",
 	"unauthorized":     "the service refused aprova's token",
 	"bad_json":         "the body must be a JSON object with the fields in the document",
 	"too_long":         "the text is too long",
@@ -52,7 +52,7 @@ func (s *Server) apiSession(w http.ResponseWriter, r *http.Request) (session, bo
 		apiError(w, http.StatusUnauthorized, "missing_token")
 		return session{}, false
 	}
-	sess, err := s.db.session(r.Context(), s.tokenBox, hashID(apiTokenPrefix+id))
+	sess, err := s.db.session(r.Context(), s.tokenBox, hashID(apiTokenPrefix+id), kindAPI)
 	if errors.Is(err, errNoSession) {
 		apiError(w, http.StatusUnauthorized, "bad_token")
 		return session{}, false
@@ -116,7 +116,21 @@ func (s *Server) apiRoutes(mux *http.ServeMux) *gapi.Router {
 	if err := rt.ServeSpec(openapiDoc); err != nil {
 		panic(err) // the embedded document is checked by the tests
 	}
-	handle := func(pattern string, h authed) { rt.Handle(pattern, s.api(h)) }
+	// Every route other than GET changes something and needs requests:act; a read token gets
+	// 403 before the handler runs. Decided by the method, so a new route can't forget it.
+	handle := func(pattern string, h authed) {
+		if method, _, _ := strings.Cut(pattern, " "); method != http.MethodGet {
+			next := h
+			h = func(w http.ResponseWriter, r *http.Request, sess session) {
+				if !sess.can(scopeAct) {
+					apiError(w, http.StatusForbidden, "forbidden")
+					return
+				}
+				next(w, r, sess)
+			}
+		}
+		rt.Handle(pattern, s.api(h))
+	}
 	handle("GET /health", func(w http.ResponseWriter, r *http.Request, _ session) { s.apiHealth(w, r) })
 	handle("GET /me", func(w http.ResponseWriter, r *http.Request, sess session) {
 		var ps []map[string]string

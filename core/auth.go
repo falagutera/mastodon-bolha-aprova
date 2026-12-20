@@ -16,6 +16,7 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -232,7 +233,7 @@ func (s *Server) current(w http.ResponseWriter, r *http.Request) (session, bool,
 	if err != nil || c.Value == "" || strings.HasPrefix(c.Value, apiTokenPrefix) {
 		return session{}, false, false
 	}
-	sess, err := s.db.session(r.Context(), s.tokenBox, hashID(c.Value))
+	sess, err := s.db.session(r.Context(), s.tokenBox, hashID(c.Value), kindWeb)
 	if errors.Is(err, errNoSession) {
 		s.clearCookie(w, sessionCookie)
 		return session{}, false, false
@@ -292,7 +293,7 @@ func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request, sess sess
 	base := strings.TrimSuffix(s.cfg.BaseURL, "/")
 	p, err := apidocs.Build(openapiDoc, apidocs.Options{App: "aprova", Kicker: t["kicker"], Lede: t["api_lede"],
 		Warn: t["api_warn"], Rule: t["api_rule"], BaseURL: base, Lang: v.Lang,
-		Scopes: []apidocs.Def{{Name: "read", What: t["api_scope_read"]}, {Name: "requests:act", What: t["api_scope_act"], Title: t["api_scope_act_title"]}},
+		Scopes: []apidocs.Def{{Name: scopeRead, What: t["api_scope_read"]}, {Name: scopeAct, What: t["api_scope_act"], Title: t["api_scope_act_title"]}},
 		Examples: []apidocs.Example{
 			{Title: t["token_ex_queue"], Code: "TOKEN=aprova_…   # " + t["api_from_vault"] + "\nAPI=" + base + "/api/v1\ncurl -s -H \"Authorization: Bearer $TOKEN\" $API/queue"},
 			{Title: t["token_ex_reject"], Code: "curl -s -X POST -H \"Authorization: Bearer $TOKEN\" -H \"Content-Type: application/json\" \\\n  -d '{\"verdict\": \"reject\", \"body\": \"" + t["token_ex_reason"] + "\"}' $API/requests/SERVICE/ID/review"},
@@ -303,6 +304,12 @@ func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request, sess sess
 		return
 	}
 	tv := auth.WebTokenView{SignedIn: signedIn, Allowed: signedIn, Days: apiTokenDays, Max: maxAPITokens, LoginURL: "/login"}
+	// A token always reads; acting (requests:act) is an opt-in box. The list names it from here.
+	tv.Choices = []auth.ScopeChoice{{Scope: scopeAct, Label: scopeAct, Note: t["api_scope_act"]}}
+	// apidocs' token_scope speaks of organizations; aprova has a box instead. Texts is
+	// goweb's shared map: change a copy.
+	p.T = maps.Clone(p.T)
+	p.T["token_scope"] = t["token_scope_bad"]
 	if signedIn {
 		tv.CSRF = template.HTML(`<input type="hidden" name="csrf" value="` + template.HTMLEscapeString(sess.CSRF) + `">`)
 		if r.Method == http.MethodPost {
@@ -323,7 +330,7 @@ func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request, sess sess
 		}
 		for _, m := range mine {
 			tv.Mine = append(tv.Mine, auth.Token{ID: m.ID, Name: m.Name, Created: m.Created, Expires: m.Expires, LastUsed: m.LastUsed,
-				Scopes: []string{"read", "requests:act"}})
+				Scopes: append([]string{scopeRead}, slices.DeleteFunc(m.Scopes, func(sc string) bool { return sc == scopeRead })...)})
 		}
 	}
 	if tv.New != "" {
@@ -345,6 +352,16 @@ func (s *Server) makeAPIToken(r *http.Request, sess session, tv *auth.WebTokenVi
 		tv.Error = "token_days"
 		return
 	}
+	scopes := []string{scopeRead}
+	for _, sc := range r.PostForm["scope"] {
+		if sc != scopeAct {
+			tv.Error = "token_scope" // only the box the page offers
+			return
+		}
+		if !slices.Contains(scopes, sc) {
+			scopes = append(scopes, sc)
+		}
+	}
 	if mine, err := s.db.apiTokens(r.Context(), sess.AccountID); err != nil {
 		tv.Error = "token_failed"
 		return
@@ -357,15 +374,15 @@ func (s *Server) makeAPIToken(r *http.Request, sess session, tv *auth.WebTokenVi
 	// cookie value) can never resolve to an API session and mint more tokens.
 	tok := session{IDHash: hashID(apiTokenPrefix + id), AccountID: sess.AccountID, Acct: sess.Acct, Role: sess.Role, RoleChecked: sess.RoleChecked,
 		Token: sess.Token, TokenHash: sess.TokenHash, CSRF: randomToken(), Expires: time.Now().Add(time.Duration(days) * 24 * time.Hour),
-		Kind: "api", Name: name}
+		Kind: kindAPI, Name: name, Scopes: scopes}
 	if err := s.db.createSession(r.Context(), s.tokenBox, tok); err != nil {
 		log.Printf("api token: %v", err)
 		tv.Error = "token_failed"
 		return
 	}
-	log.Printf("api token made by %s: %s %q %dd", sess.Acct, tok.IDHash[:16], name, days)
+	log.Printf("api token made by %s: %s %q %dd %s", sess.Acct, tok.IDHash[:16], name, days, strings.Join(scopes, ","))
 	tv.New = apiTokenPrefix + id
-	tv.NewToken = auth.Token{ID: tok.IDHash[:16], Name: name, Created: time.Now(), Expires: tok.Expires, Scopes: []string{"read", "requests:act"}}
+	tv.NewToken = auth.Token{ID: tok.IDHash[:16], Name: name, Created: time.Now(), Expires: tok.Expires, Scopes: scopes}
 }
 
 // API tokens carry a prefix, so a Mastodon token sent by mistake is told apart.

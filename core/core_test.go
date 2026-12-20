@@ -432,9 +432,14 @@ func api(t *testing.T, w *world, token, method, path string, body any) (int, map
 
 var apiTokenRe = regexp.MustCompile(`aprova_[A-Za-z0-9_-]+`)
 
-func (b *browser) apiToken() string {
+// apiToken makes a token that reads and acts (requests:act ticked); readToken one that only reads.
+func (b *browser) apiToken() string { b.t.Helper(); return b.token(scopeAct) }
+
+func (b *browser) readToken() string { b.t.Helper(); return b.token() }
+
+func (b *browser) token(scopes ...string) string {
 	b.t.Helper()
-	_, _, page := b.do(http.MethodPost, "/api-docs", url.Values{"csrf": {b.csrf}, "action": {"create"}, "name": {"test"}, "days": {"1"}})
+	_, _, page := b.do(http.MethodPost, "/api-docs", url.Values{"csrf": {b.csrf}, "action": {"create"}, "name": {"test"}, "days": {"1"}, "scope": scopes})
 	tok := apiTokenRe.FindString(page)
 	if tok == "" {
 		b.t.Fatal("no API token on the page")

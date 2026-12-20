@@ -9,9 +9,15 @@ info:
 
     **Tokens only.** Send `Authorization: Bearer aprova_...`. A moderator makes a token on the
     API page after signing in with their bolha.us account: 1 to 30 days. The token acts as them,
-    with their role, on the profiles their role sees; their role is checked again on every call,
-    and signing out on the instance or losing the role ends it. A browser cookie never
-    authenticates the API.
+    with their role, on the profiles their role sees; their role is checked on the instance at
+    least every minute, and losing the role ends it. To end a token sooner, revoke it on the API
+    page, or revoke aprova under Preferences → Authorized apps on the instance (that ends every
+    session and token of the account; signing out of the instance's web pages does not). A
+    browser cookie never authenticates the API.
+
+    **Scopes.** Every token has `read`. `requests:act` (vote, decide, escalate, answer, comment)
+    only when ticked on the API page; every route other than GET needs it, and a token without
+    it gets 403 `forbidden`.
 
     **Writes** run the same rules as the panel (votes, quorum, who decides, escalation): what your
     role can't do on the page answers 403 here. A decision on bolha.us is made with your own
@@ -232,6 +238,6 @@ components:
   responses:
     BadRequest: { description: bad request, content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     Unauthorized: { description: "missing_token or bad_token", content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
-    Forbidden: { description: your role can't do that, content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    Forbidden: { description: "your role can't do that, or the token lacks requests:act", content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     NotFound: { description: "not found, or in a profile you don't see", content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     Invalid: { description: "a form rule (reason_required...)", content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }

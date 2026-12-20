@@ -65,27 +65,65 @@ type session struct {
 	Expires     time.Time
 	Kind        string // web (a browser) or api (a token made on /api-docs)
 	Name        string // api: what the person called it
+	// Scopes are what an api token may do: always "read", plus scopeAct when the person
+	// ticked it. A row with none (NULL) reads only. Unused for web sessions.
+	Scopes []string
+}
+
+const (
+	kindWeb = "web"
+	kindAPI = "api"
+	// scopeAct lets a token vote, decide, escalate, answer and comment: every API route
+	// other than GET needs it.
+	scopeAct  = "requests:act"
+	scopeRead = "read"
+)
+
+// can says whether the session may use scope. A browser session does what its role does.
+func (sess session) can(scope string) bool {
+	return sess.Kind == kindWeb || slices.Contains(sess.Scopes, scope)
 }
 
 func (s *store) createSession(ctx context.Context, b *box, sess session) error {
 	sealed := b.seal([]byte(sess.Token), []byte(sess.IDHash))
 	kind := sess.Kind
 	if kind == "" {
-		kind = "web"
+		kind = kindWeb
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO sessions (id_hash, account_id, acct, role, role_checked, token, token_hash, csrf, expires, kind, name)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		sess.IDHash, sess.AccountID, sess.Acct, sess.Role, sess.RoleChecked, sealed, sess.TokenHash, sess.CSRF, sess.Expires, kind, sess.Name)
+	var scopes any // NULL for a browser session
+	if kind == kindAPI {
+		// Never NULL for a token: schema.sql gives NULL api rows (made by an older aprova)
+		// read and act, so a read token stored as NULL would gain act on the next apply.
+		list := []string{scopeRead}
+		for _, sc := range sess.Scopes {
+			if sc != scopeRead && !slices.Contains(list, sc) {
+				list = append(list, sc)
+			}
+		}
+		scopes = scopesLiteral(list)
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO sessions (id_hash, account_id, acct, role, role_checked, token, token_hash, csrf, expires, kind, name, scopes)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text[])`,
+		sess.IDHash, sess.AccountID, sess.Acct, sess.Role, sess.RoleChecked, sealed, sess.TokenHash, sess.CSRF, sess.Expires, kind, sess.Name, scopes)
 	return err
 }
 
+// scopesLiteral writes scopes as a PostgreSQL array literal; scopes are fixed words
+// (read, requests:act) with no quote, comma or brace.
+func scopesLiteral(list []string) string { return "{" + strings.Join(list, ",") + "}" }
+
 var errNoSession = errors.New("no session")
 
-func (s *store) session(ctx context.Context, b *box, idHash string) (session, error) {
-	sess := session{IDHash: idHash}
+// session loads a live session of the kind asked for: a browser cookie only finds web
+// sessions, a bearer token only api ones.
+func (s *store) session(ctx context.Context, b *box, idHash, kind string) (session, error) {
+	sess := session{IDHash: idHash, Kind: kind}
 	var sealed []byte
-	err := s.pool.QueryRow(ctx, `SELECT account_id, acct, role, role_checked, token, token_hash, csrf, expires FROM sessions WHERE id_hash = $1`, idHash).
-		Scan(&sess.AccountID, &sess.Acct, &sess.Role, &sess.RoleChecked, &sealed, &sess.TokenHash, &sess.CSRF, &sess.Expires)
+	var scopes string
+	err := s.pool.QueryRow(ctx, `SELECT account_id, acct, role, role_checked, token, token_hash, csrf, expires, coalesce(array_to_string(scopes, ' '), '')
+		FROM sessions WHERE id_hash = $1 AND kind = $2`, idHash, kind).
+		Scan(&sess.AccountID, &sess.Acct, &sess.Role, &sess.RoleChecked, &sealed, &sess.TokenHash, &sess.CSRF, &sess.Expires, &scopes)
+	sess.Scopes = strings.Fields(scopes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sess, errNoSession
 	}
@@ -110,20 +148,24 @@ type apiToken struct {
 	Created  time.Time
 	Expires  time.Time
 	LastUsed time.Time
+	Scopes   []string
 }
 
 // maxAPITokens is how many live API tokens one person may hold.
 const maxAPITokens = 10
 
 func (s *store) apiTokens(ctx context.Context, accountID string) ([]apiToken, error) {
-	rows, err := s.pool.Query(ctx, `SELECT left(id_hash, 16), name, created, expires, coalesce(last_used, 'epoch')
+	rows, err := s.pool.Query(ctx, `SELECT left(id_hash, 16), name, created, expires, coalesce(last_used, 'epoch'),
+		coalesce(array_to_string(scopes, ' '), '')
 		FROM sessions WHERE account_id = $1 AND kind = 'api' AND expires > now() ORDER BY created DESC`, accountID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (apiToken, error) {
 		var t apiToken
-		err := r.Scan(&t.ID, &t.Name, &t.Created, &t.Expires, &t.LastUsed)
+		var scopes string
+		err := r.Scan(&t.ID, &t.Name, &t.Created, &t.Expires, &t.LastUsed, &scopes)
+		t.Scopes = strings.Fields(scopes)
 		if t.LastUsed.Unix() == 0 {
 			t.LastUsed = time.Time{}
 		}
