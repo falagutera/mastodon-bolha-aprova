@@ -252,6 +252,9 @@ type outcome struct {
 	// ask is the question to the applicant, sent after the commit: its asked row, the
 	// comment and the waiting state are in the database before the applicant can answer.
 	ask *Message
+	// askedSince is when the request was waiting before this question (nil: it wasn't),
+	// restored if the e-mail fails.
+	askedSince *time.Time
 }
 
 // approved is the outcome of an approval: the approval e-mail goes after the
@@ -431,7 +434,7 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, kind string, sess session
 				log.Printf("info mail: %v", err)
 				return fail("mail")
 			}
-			out.ask = &m
+			out.ask, out.askedSince = &m, st.AwaitingSince
 			if err := setAwaiting(ctx, tx, st, true); err != nil {
 				return outcome{}, err
 			}
@@ -690,10 +693,10 @@ func recordAsked(ctx context.Context, tx pgx.Tx, svc *service, st reqState, q mo
 	return err
 }
 
-// sendQuestion e-mails a question already committed. When the e-mail fails, aprova stops
-// waiting for an answer (else the unanswered deadline would reject someone who never got
-// the question) and forgets the message; the question stays in the discussion and the
-// failure in the log.
+// sendQuestion e-mails a question already committed. When the e-mail fails, aprova forgets
+// the message and waits as it did before it: not at all (else the unanswered deadline would
+// reject someone who never got the question), or since an earlier question still open. The
+// question stays in the discussion and the failure in the log.
 func (s *Server) sendQuestion(ctx context.Context, sess session, svc *service, q module.Request, out *outcome) {
 	mctx, cancel := context.WithTimeout(ctx, time.Minute)
 	err := s.mailer.Send(mctx, *out.ask)
@@ -708,9 +711,9 @@ func (s *Server) sendQuestion(ctx context.Context, sess session, svc *service, q
 		defer tx.Rollback(ctx)
 		var at time.Time
 		if err = tx.QueryRow(ctx, `DELETE FROM asked WHERE message_id = $1 RETURNING at`, out.ask.MessageID).Scan(&at); err == nil {
-			_, err = tx.Exec(ctx, `UPDATE requests SET awaiting_since = NULL, updated_at = now()
+			_, err = tx.Exec(ctx, `UPDATE requests SET awaiting_since = $4::timestamptz, updated_at = now()
 				WHERE service = $1 AND request_id = $2 AND awaiting_since IS NOT NULL
-				AND NOT EXISTS (SELECT 1 FROM asked WHERE service = $1 AND request_id = $2 AND at > $3)`, svc.id, q.ID, at)
+				AND NOT EXISTS (SELECT 1 FROM asked WHERE service = $1 AND request_id = $2 AND at > $3)`, svc.id, q.ID, at, out.askedSince)
 		}
 		if err == nil {
 			err = audit(ctx, tx, auditEntry{ActorID: sess.AccountID, ActorAcct: sess.Acct, Profile: svc.profile.id, Service: svc.id,

@@ -307,6 +307,21 @@ func TestMailFailureChangesNothing(t *testing.T) {
 	if asked != 0 || logged != 1 {
 		t.Errorf("asked rows %d, failure logged %d", asked, logged)
 	}
+	// A second question that fails leaves the first one awaited, since when it was asked.
+	w.mail.fail = false
+	if loc := p1.review("bolha-us", id, "info", "Which collective?"); !strings.Contains(loc, "done=asked") {
+		t.Fatalf("first question: %s", loc)
+	}
+	first, _ := w.srv.db.state(context.Background(), "bolha-us", id)
+	w.mail.fail = true
+	p2 := w.login("p2")
+	if loc := p2.review("bolha-us", id, "info", "And your site?"); !strings.Contains(loc, "done=ask_failed") {
+		t.Errorf("second question with mail down: %s", loc)
+	}
+	st, _ = w.srv.db.state(context.Background(), "bolha-us", id)
+	if st.AwaitingSince == nil || first.AwaitingSince == nil || !st.AwaitingSince.Equal(*first.AwaitingSince) {
+		t.Errorf("waiting since %v, want %v", st.AwaitingSince, first.AwaitingSince)
+	}
 	// No mail set up for the profile at all: refused before anything is written.
 	w2 := newWorldWith(t, func(c string) string {
 		return strings.Replace(c, `mail: { from: "aprova@bolha.example", reply_to: "cadastro@bolha.example", approve: true }`, `mail: {}`, 1)
