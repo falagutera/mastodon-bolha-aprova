@@ -3,6 +3,9 @@
 Notes for coding agents (and people) changing aprova. The README says what the panel does, how to
 install it and the API; this file says how to change it without breaking the promises the README makes.
 
+Before a merge request, run `scripts/pre-pr.sh` (the pipeline's gates, locally, in Docker) and follow
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## What it is
 
 Two Go binaries, no JavaScript at all, PostgreSQL through pgx (no ORM):

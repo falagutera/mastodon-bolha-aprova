@@ -434,6 +434,9 @@ Tests that need PostgreSQL skip themselves unless `APROVA_TEST_DB_HOST` is set; 
 
 [`AGENTS.md`](AGENTS.md) is the guide for changing aprova, by hand or with a coding agent: the commands (including a throwaway PostgreSQL in Docker), a map of the code, the rules a change must keep (no data about accounts that aren't pending, ids checked before they reach an app, least privilege on each app, aprova as the only voice on rejection, both languages, no script) with the tests that guard each one, and how to add a module.
 
+Before opening a merge request, run `scripts/pre-pr.sh`: it runs every check of the pipeline
+locally (the database included), with only Docker and git. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
+
 ## Versions
 
 `X.Y.Z-BUILD`: `X.Y.Z` in `VERSION`, `BUILD` the pipeline number. The image is
