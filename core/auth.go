@@ -292,7 +292,7 @@ func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request, sess sess
 	base := strings.TrimSuffix(s.cfg.BaseURL, "/")
 	p, err := apidocs.Build(openapiDoc, apidocs.Options{App: "aprova", Kicker: t["kicker"], Lede: t["api_lede"],
 		Warn: t["api_warn"], Rule: t["api_rule"], BaseURL: base, Lang: v.Lang,
-		Scopes: []apidocs.Def{{Name: "read", What: t["api_scope_read"]}, {Name: "requests:act", What: t["api_scope_act"]}},
+		Scopes: []apidocs.Def{{Name: "read", What: t["api_scope_read"]}, {Name: "requests:act", What: t["api_scope_act"], Title: t["api_scope_act_title"]}},
 		Examples: []apidocs.Example{
 			{Title: t["token_ex_queue"], Code: "TOKEN=aprova_…   # " + t["api_from_vault"] + "\nAPI=" + base + "/api/v1\ncurl -s -H \"Authorization: Bearer $TOKEN\" $API/queue"},
 			{Title: t["token_ex_reject"], Code: "curl -s -X POST -H \"Authorization: Bearer $TOKEN\" -H \"Content-Type: application/json\" \\\n  -d '{\"verdict\": \"reject\", \"body\": \"" + t["token_ex_reason"] + "\"}' $API/requests/SERVICE/ID/review"},

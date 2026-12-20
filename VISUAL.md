@@ -1,6 +1,6 @@
 # VISUAL.md — the look of our apps
 
-<!-- open/gcn/ui 0.4.1 — copied by sync.sh; change it in open/gcn/ui, not in the copy. -->
+<!-- open/gcn/ui 0.5.0 — copied by sync.sh; change it in open/gcn/ui, not in the copy. -->
 
 Every web app we build looks like one family. The reference is **numeros**
 (`open/bolha/numeros`); atualiza and id follow it too. The stylesheet and this document live in

@@ -1,4 +1,4 @@
-/* open/gcn/ui 0.4.1 — the look of our apps (VISUAL.md). Copied into each app by
+/* open/gcn/ui 0.5.0 — the look of our apps (VISUAL.md). Copied into each app by
    open/gcn/ui sync.sh: do not edit the copy, change it there and sync.
    Tokens and components are numeros's; <html data-family="gcn"> swaps the yellow accent
    for the red one. Light and dark follow the system. Ubuntu font, system fonts as fallback. */
@@ -164,8 +164,39 @@ input:not([type=radio]):not([type=checkbox]):not([type=hidden]),select,textarea{
 .apipage .verb.delete{color:var(--danger)}
 .apipage .scope{font-family:var(--mono);font-size:.68rem;padding:3px 8px;border-radius:999px;border:1px solid var(--border);color:var(--text-dim)}
 .apipage .scope.w{border-color:var(--accent);color:var(--accent-strong)}
-.apipage .keys{margin:12px 2px 0;font-size:.84rem;color:var(--text-faint)}
-.apipage .keys .verb,.apipage .keys .scope{margin-right:4px;min-width:0}
+.apipage .sc{display:grid;grid-template-columns:auto 1fr;gap:14px 16px;margin:14px 0 0;align-items:start}
+.apipage .sc dt{margin:0;padding-top:2px}
+.apipage .sc dd{margin:0;color:var(--text-dim)}
+.apipage .sc dd b{display:block;color:var(--text);font-weight:600;font-size:.92rem;margin-bottom:2px}
+.apipage .apitag{display:inline-block;font:600 .62rem/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;padding:3px 7px;border-radius:4px;margin-left:8px;vertical-align:2px}
+.apipage .apitag.r{color:var(--info);background:color-mix(in srgb,var(--info) 14%,transparent)}
+.apipage .apitag.w{color:var(--accent-strong);background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.apipage .callout{margin-top:16px;padding:12px 14px;border-left:3px solid var(--info);background:color-mix(in srgb,var(--info) 8%,transparent);border-radius:0 8px 8px 0;color:var(--text-dim);font-size:.88rem}
+.apipage .er{display:grid;grid-template-columns:auto auto 1fr;gap:12px 14px;margin:14px 0 0;align-items:center}
+.apipage .apicode{font:700 .8rem/1 var(--mono);padding:5px 9px;border-radius:6px;border:1px solid currentColor;min-width:44px;text-align:center}
+.apipage .apicode.a{color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.apipage .apicode.n{color:var(--info);background:color-mix(in srgb,var(--info) 10%,transparent)}
+.apipage .apicode.v{color:var(--accent-strong);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.apipage .apicode.l{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}
+.apipage .er .nm{font:500 .82rem/1 var(--mono);color:var(--text)}
+.apipage .er .ds{color:var(--text-dim);font-size:.92rem}
+.apipage .jsonx{margin-top:16px;font:.82rem/1.5 var(--mono);background:color-mix(in srgb,var(--text) 6%,transparent);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text-dim)}
+.apipage .jsonx .k{color:var(--info)}
+.apipage .jsonx .s{color:var(--ok)}
+.apipage .jsonx small{display:block;font-family:var(--sans);color:var(--text-faint);margin-bottom:4px;font-size:.75rem}
+.apipage pre .x{color:var(--accent-strong);font-weight:700}
+.apipage pre .f,.apipage pre .k{color:var(--info)}
+.apipage pre .s{color:var(--ok)}
+.apipage pre .v{color:var(--warn)}
+.apipage pre .c{color:var(--text-faint);font-style:italic}
+.apipage pre .o{color:var(--text-faint)}
+.apipage pre .u{color:var(--text)}
+.apipage .legcard{display:grid;grid-template-columns:1fr 1fr;gap:4px 40px;margin-top:14px;padding:18px 22px}
+.apipage .legcard h4{margin:0 0 10px;font:600 .7rem/1 var(--mono,monospace);letter-spacing:.14em;text-transform:uppercase;color:var(--text-faint)}
+.apipage .legcard dl{display:grid;grid-template-columns:auto 1fr;gap:10px 14px;margin:0;align-items:center}
+.apipage .legcard dt{justify-self:start}
+.apipage .legcard dd{margin:0;color:var(--text-dim);font-size:.9rem}
+.apipage .legcard .verb,.apipage .legcard .scope{margin:0}
 .apipage .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .apipage .deflist{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:8px 14px;font-size:.92rem}
 .apipage .deflist dt{font-family:var(--mono);font-size:.8rem}
@@ -177,7 +208,9 @@ input:not([type=radio]):not([type=checkbox]):not([type=hidden]),select,textarea{
 .apipage .params table{width:calc(100% + 44px);margin:12px -22px -22px}
 .apipage .params td code{overflow-wrap:anywhere}
 @media (max-width:760px){
-.apipage .tok,.apipage .facts4,.apipage .two{grid-template-columns:1fr}
+.apipage .tok,.apipage .facts4,.apipage .two,.apipage .legcard{grid-template-columns:1fr}
+.apipage .er{grid-template-columns:auto 1fr}.apipage .er .ds{grid-column:1/-1;margin-top:-6px}
+.apipage .legcard{row-gap:18px}
 .apipage .routes,.apipage .routes tbody,.apipage .routes tr,.apipage .routes td{display:block;width:auto}
 .apipage .routes tr{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;padding:12px 0;border-bottom:1px solid var(--border)}
 .apipage .routes tr:last-child{border-bottom:0}

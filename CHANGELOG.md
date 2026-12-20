@@ -3,6 +3,10 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.24.1 — 2026-12-20
+
+- **The API page reads better** (goweb v0.23.1, open/gcn/ui 0.5.0): the routes legend is its own card (methods and scope, with `public`), scopes and errors have color (each scope with a short name and a read or write tag, each error colored by family, the error body as a real example), the examples are syntax-highlighted on the server, and the errors card follows the page's language.
+
 ## 0.24.0 — 2026-12-20
 
 - **Apply `schema.sql` as the database owner before upgrading**: the sessions table gets `kind`, `name`, `created` and `last_used` (API tokens made before this version still work until they end, but don't show in the list).
