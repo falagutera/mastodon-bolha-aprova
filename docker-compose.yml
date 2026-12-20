@@ -12,10 +12,8 @@
 # superuser, so the app can read/append but can't alter the schema (see README).
 services:
   aprova:
-    build: .
-    image: aprova:local
-    # or, instead of the two lines above, the published image (public):
-    # image: registry.gutocarvalho.net/images/aprova:X.Y.Z-BUILD
+    image: ${APROVA_IMAGE:-registry.gutocarvalho.net/images/aprova:latest}   # pin X.Y.Z-BUILD in .env for production
+    # build: .              # to build from this checkout instead of pulling the image
     container_name: aprova
     restart: unless-stopped
     env_file: .env

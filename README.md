@@ -140,11 +140,12 @@ PostgreSQL applies `schema.sql` on first boot and creates a limited role for the
 Read the [CHANGELOG](CHANGELOG.md) first. A release that changes `schema.sql` says so. Apply it as the owner before starting the new version (it is safe to run again):
 
 ```sh
+docker compose pull
 docker compose exec -T postgres psql -U postgres -d aprova -f /schema.sql
-docker compose up -d --build
+docker compose up -d
 ```
 
-To use the published image instead of building, replace `build: .` in `docker-compose.yml` with `image: registry.gutocarvalho.net/images/aprova:X.Y.Z-BUILD` (public; tags in [Versions](#versions)).
+The compose uses `registry.gutocarvalho.net/images/aprova:latest` unless `APROVA_IMAGE` in `.env` says otherwise. In production, pin the immutable `X.Y.Z-BUILD` tag there (see [Versions](#versions)).
 
 ### Settings
 
