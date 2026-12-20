@@ -406,9 +406,10 @@ aprova holds admin credentials for several apps and decides who gets in, so it i
   - a `gofmt` check, `go vet`, and the full test suite against a real PostgreSQL 17 (with the `schema.sql` grants, as the app's own role);
   - a build with each module left out (`-tags no_<name>`), so every module stays optional;
   - `govulncheck`: known vulnerabilities in Go code paths aprova actually reaches (in the test job and in the security stage);
-  - `gitleaks`: secrets committed to the repository;
+  - `betterleaks` and `trufflehog`: secrets committed to the repository (trufflehog only fails on credentials it verifies live);
   - `trivy`: critical vulnerabilities that have a fix, secrets and misconfigurations in the repository.
-- Informative (reported, not blocking): `semgrep`, `gosec`, `hadolint` (Dockerfile), `yamllint`, and `poutine` (security of the CI pipeline itself). The `gosec`/`semgrep` findings that are false positives are annotated in the code with the reason.
+- Informative (reported, not blocking): `semgrep`, `gosec`, `shellcheck`, `hadolint` (Dockerfile), `yamllint`, and `poutine` (security of the CI pipeline itself). The `gosec`/`semgrep` findings that are false positives are annotated in the code with the reason.
+- Run the same checks before a merge request with `scripts/pre-pr.sh` (Docker only; see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 **The test suite.** 102 tests (`go test -list`), plus the shared module contract that runs as subtests inside each module's `TestContract`. The core tests run the real HTTP handlers against fake Mastodon instances, a fake GitLab, mail and Mattermost catchers and PostgreSQL; without a database, 33 of them skip, so CI is where they all run. They cover:
 
