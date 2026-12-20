@@ -3,6 +3,10 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.26.1 — 2026-12-20
+
+- **A role name with a colon counts for nothing on any instance** (0.26.0 refused it only on the primary). An admin of a sign-in instance could name a role `x:Admin`; it now never matches a qualified role, so no (instance, role) pair can pose as another. `sign_in` URLs must have a plain host name. No schema change beyond 0.26.0; use this version, not 0.26.0.
+
 ## 0.26.0 — 2026-12-20
 
 - **Apply `schema.sql` as the database owner right before starting this version.** It adds `sessions.instance`, `reviews.reviewer_instance`, `comments.author_instance` and `audit_log.actor_instance` (existing rows are the primary instance's), and the vote key becomes one vote per account *per instance* per round. Safe to run again. Between applying it and the new version running, votes from the old version fail; apply it right before the rollout.

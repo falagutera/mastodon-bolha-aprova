@@ -512,6 +512,9 @@ func (c *Config) validate(getenv func(string) string) error {
 
 var localHandle = regexp.MustCompile(`^[a-z0-9_]{1,30}$`)
 
+// hostName is a sign-in host: DNS labels, and a port only when the URL has one.
+var hostName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)*(:[0-9]{1,5})?$`)
+
 func webhookURL(s string) (*url.URL, bool) {
 	u, err := url.Parse(s)
 	return u, err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http" && u.Hostname() == "127.0.0.1")
@@ -554,6 +557,9 @@ func (c *Config) validateSignIn(getenv func(string) string) error {
 			return fmt.Errorf("config: sign_in %d: url must be an https URL like https://example.social", i+1)
 		}
 		si.host = strings.ToLower(u.Host)
+		if !hostName.MatchString(si.host) {
+			return fmt.Errorf("config: sign_in %d: %q is not a host name", i+1, si.host)
+		}
 		if c.signInByHost(si.host) != nil {
 			return fmt.Errorf("config: sign_in %s: listed twice, or it is the primary instance", si.host)
 		}
@@ -633,17 +639,15 @@ func (c *Config) parseRole(r string) (string, error) {
 }
 
 // roleKey is how a role is matched against the profiles: the bare name on the
-// primary (key ""), "host:Name" on another instance. A role on the primary whose
-// name has a colon gets no key at all, so it can never pose as another
-// instance's role.
+// primary (key ""), "host:Name" on another instance. A role whose name has a colon
+// gets no key at all, on any instance: with no colon in the name, a key splits back
+// into exactly one (instance, role) pair at its last colon, so a crafted name
+// ("x:Admin") can never pose as another instance's role.
 func roleKey(key, name string) string {
-	switch {
-	case name == "":
+	if name == "" || strings.Contains(name, ":") {
 		return ""
-	case key == "":
-		if strings.Contains(name, ":") {
-			return ""
-		}
+	}
+	if key == "" {
 		return name
 	}
 	return key + ":" + name

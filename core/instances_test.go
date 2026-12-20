@@ -369,9 +369,42 @@ func TestRoleKeys(t *testing.T) {
 		{"jornalismo.social", "Admin", "jornalismo.social:Admin"},
 		{"jornalismo.social", "Sábios", "jornalismo.social:Sábios"},
 		{"jornalismo.social", "", ""},
+		{"jornalismo.social", "evil:Admin", ""}, // a crafted name gets no key on any instance
+		{"a", "b:Admin", ""},
 	} {
 		if got := roleKey(c.key, c.name); got != c.want {
 			t.Errorf("roleKey(%q, %q) = %q, want %q", c.key, c.name, got, c.want)
+		}
+	}
+}
+
+// A role named "evil:Admin" on one instance matches no qualified role: not other.host:Admin,
+// not evil:Admin, not the instance's own Admin.
+func TestCraftedRoleNameMatchesNothing(t *testing.T) {
+	cfg, err := ParseConfig([]byte(fmt.Sprintf(strings.Replace(withJornal(testConfig), "JORN:", "b.example:", -1), "https://a.example", "https://b.example", "https://c.example")),
+		testEnv(map[string]string{"T_HOOK": "https://hook.example/x", "APROVA_DB_HOST": "db.invalid"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, si := range cfg.signIns {
+		for _, name := range []string{"evil:Admin", "b.example:Admin", "a.example:Sábios", ":Admin", "Admin:"} {
+			k := roleKey(si.key, name)
+			for _, p := range cfg.Profiles {
+				if p.canView(k) {
+					t.Errorf("role %q on %q (key %q) opens profile %s", name, si.host, k, p.id)
+				}
+			}
+		}
+	}
+	// Nested hosts can't meet: a key splits back into one (instance, role) pair.
+	if roleKey("a", "b:Admin") == roleKey("a:b", "Admin") {
+		t.Error("two (instance, role) pairs share a key")
+	}
+	for _, bad := range []string{"https://b.example.", "https://-b.example", "https://b_x.example"} {
+		c := strings.Replace(testConfig, "url: %[2]s, name: jornalismo.social", "url: "+bad+", name: jornalismo.social", 1)
+		if _, err := ParseConfig([]byte(fmt.Sprintf(c, "https://a.example", "https://b.example", "https://c.example")),
+			testEnv(map[string]string{"T_HOOK": "https://hook.example/x", "APROVA_DB_HOST": "db.invalid"})); err == nil {
+			t.Errorf("sign_in %s accepted", bad)
 		}
 	}
 }
