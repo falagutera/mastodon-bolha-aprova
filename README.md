@@ -5,20 +5,19 @@ One queue to approve sign-ups across the apps of a community. Moderators sign in
 ## Contents
 
 - [How it works](#how-it-works)
-- [Screenshot](#screenshot)
 - [Modules](#modules)
 - [Install](#install)
+- [API](#api)
 - [Features](#features)
 - [Mail](#mail)
-- [API](#api)
 - [The agent](#the-agent)
 - [Writing a module](#writing-a-module)
+- [Bot account](#bot-account)
 - [Architecture](#architecture)
 - [Testing and security](#testing-and-security)
-- [Versions](#versions)
 - [Development](#development)
+- [Versions](#versions)
 - [License](#license)
-- [Bot account](#bot-account)
 
 ## How it works
 
@@ -28,8 +27,6 @@ One queue to approve sign-ups across the apps of a community. Moderators sign in
 4. when the rules say so (a quorum, a reject, an escalated decision), aprova re-reads the request in the app and approves or rejects it there, through the app's own API.
 
 A quorum of matching reviews (2 by default, a majority of a panel of three) decides on its own; a reject blocks an automatic approval; doubtful cases escalate to senior roles who decide alone. Rejection and the applicant e-mails are always aprova's own voice, never the internal reason. Portuguese and English, a JSON API, and a decision log. The full list is in [Features](#features).
-
-## Screenshot
 
 ![aprova sign-up queue](docs/screenshot-queue.png)
 
@@ -55,9 +52,21 @@ Choose the modules in the configuration (`modules: [mastodon, gitlab]` or `all`)
 
 ## Install
 
-aprova needs **PostgreSQL**, an **OAuth app** on your sign-in instance, and to run **behind HTTPS** (the session cookie needs it). The instance and the apps you approve go in the YAML config ([`config.example.yaml`](config.example.yaml)); the secrets go in the environment ([`.env.example`](.env.example)).
+aprova runs on any host with Docker. [`docker-compose.yml`](docker-compose.yml) brings aprova and the PostgreSQL it needs.
 
-### Setting up the Mastodon instance
+### 1. What you need
+
+- **A Mastodon instance where you are an admin.** Moderators sign in with their accounts there, and their roles decide what each one can do.
+- **An address behind HTTPS** for aprova (e.g. `aprova.example.social`). The session cookie needs it.
+- Optional: an SMTP account to e-mail applicants, and an IMAP mailbox for their answers (see [Mail](#mail)).
+
+```sh
+git clone https://gitlab.gutocarvalho.net/open/bolha/aprova.git && cd aprova
+cp .env.example .env                 # secrets: the OAuth app, a key, the database passwords
+cp config.example.yaml aprova.yaml   # your instance, roles and the apps you approve
+```
+
+### 2. The Mastodon instance
 
 All of this happens on the sign-in instance, signed in as an admin.
 
@@ -114,19 +123,21 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
   "https://example.social/api/v1/admin/accounts?pending=true"
 ```
 
-### Docker
+### 3. Start
 
-The quickest way. [`docker-compose.yml`](docker-compose.yml) runs aprova with a PostgreSQL that applies `schema.sql` on first boot and creates a limited app role.
+Fill `.env` (`APROVA_ENCRYPTION_KEY` with `openssl rand -hex 32`, the passwords with `openssl rand -hex 24`) and `aprova.yaml`, then:
 
 ```sh
-cp .env.example .env                 # OAuth app, a key (openssl rand -hex 32), a DB password
-cp config.example.yaml aprova.yaml   # your instance, and the apps you approve
 docker compose up -d
+docker compose logs aprova        # "aprova X listening on :8080, modules [...]"
+curl -s http://127.0.0.1:8080/healthz
 ```
 
-It listens on `127.0.0.1:8080`; put your HTTPS reverse proxy in front. Pin the image to a released tag in production (see [Versions](#versions)).
+PostgreSQL applies `schema.sql` on first boot and creates a limited role for the app. Point your HTTPS reverse proxy at `127.0.0.1:8080`, sign in with a moderator account, and make an API token on `/api-docs` if you need one.
 
-**Upgrading.** Read the [CHANGELOG](CHANGELOG.md) first. A release that changes `schema.sql` says so. Apply it as the owner before starting the new version (it is safe to run again):
+### Upgrading
+
+Read the [CHANGELOG](CHANGELOG.md) first. A release that changes `schema.sql` says so. Apply it as the owner before starting the new version (it is safe to run again):
 
 ```sh
 docker compose exec -T postgres psql -U postgres -d aprova -f /schema.sql
@@ -135,52 +146,23 @@ docker compose up -d --build
 
 To use the published image instead of building, replace `build: .` in `docker-compose.yml` with `image: registry.gutocarvalho.net/images/aprova:X.Y.Z-BUILD` (public; tags in [Versions](#versions)).
 
-### Kubernetes
+### Settings
 
-Run the image (`registry.gutocarvalho.net/images/aprova`) as a Deployment: `aprova.yaml` in a ConfigMap mounted at `/config`, the secrets in a Secret given through `envFrom`, a PostgreSQL you provide (apply `schema.sql` as its owner, with a limited role for the app), and your ingress terminating TLS. For apps with no approval API, run `aprova-agent` next to each one — see [The agent](#the-agent).
+- [`config.example.yaml`](config.example.yaml): the instance, the services, the profiles (roles, quorum, checks) and the e-mail texts, each one commented. It is the file `APROVA_CONFIG` names.
+- [`.env.example`](.env.example): the secrets only, each one named by the config.
+- More apps to approve: [Modules](#modules) and [The agent](#the-agent).
 
-### From source
+### Other ways to run
+
+**Kubernetes.** Run the image (`registry.gutocarvalho.net/images/aprova`) as a Deployment: `aprova.yaml` in a ConfigMap mounted at `/config`, the secrets in a Secret given through `envFrom`, a PostgreSQL you provide (apply `schema.sql` as its owner, with a limited role for the app), and your ingress terminating TLS. For apps with no approval API, run `aprova-agent` next to each one — see [The agent](#the-agent).
+
+**From source.**
 
 ```sh
 go build -o aprova .    # add -tags no_<name> to leave a module out of the binary
 ```
 
 Create the database and apply `schema.sql` as its owner — the app user can't change the schema and can only add to the comments and the log. Then run `./aprova` with the variables of `.env.example` set and `APROVA_CONFIG` pointing at your filled config.
-
-## Features
-
-- **Reviews like a pull request:** "I would approve", "I would reject" or "needs more information". A quorum of matching reviews (2 by default, a majority of a panel of three) decides on its own, approving or rejecting with the token of the moderator whose review completes it. A reject blocks an automatic approval; approve and reject at once escalate.
-- **Checks:** signs of automated sign-ups and disposable e-mail (domain or MX host) keep the quorum from approving.
-- **Where it came from:** for apps that record it (Mastodon), the request page shows the sign-up IP, how many other accounts the instance saw at it by status (suspended, disabled, limited, pending, active: counts only, with a link to the instance's own admin search), and, with `lookups.ip_info`, its place, network (ASN) and reverse DNS from an ip-info service ([iptools](https://gitlab.gutocarvalho.net/open/gcn/tools/iptools)). An alert says when the instance acted against another account at that IP; it is shown, never a required check. Rejected accounts are deleted on the instance, so they don't count.
-- **E-mail history:** with `lookups.breaches` (`hibp` for Have I Been Pwned with `APROVA_HIBP_KEY`, `xon` for XposedOrNot), the request page shows in how many public breaches the e-mail appears, and from which years. It is context, not a check: an address in old breaches is old and real, while throwaway addresses made for bots have none. These providers receive the applicant's e-mail; say so in the instance's privacy policy. Without the key, hibp is skipped and the rest still runs.
-- **Reputation:** with `lookups.reputation` (`sfs` for StopForumSpam, no key; `abuseipdb` for AbuseIPDB with `APROVA_ABUSEIPDB_KEY`; `cleantalk` for CleanTalk Block Lists with `APROVA_CLEANTALK_KEY`), the request page shows whether the sign-up IP and the e-mail were reported for spam or abuse: how many reports, the provider's confidence, the last one, and whether the IP is a data center or a Tor exit. StopForumSpam receives the IP and the MD5 of the e-mail, CleanTalk the IP and its SHA-256, AbuseIPDB only the IP. CleanTalk also flags throwaway e-mail services. A source that fails, or a paid plan that lapsed, shows as "unavailable right now" and the page carries on. It is context, not a check: home and mobile IPs are shared.
-- **Domain:** with `lookups.domains: [iptools]` (and `lookups.ip_info` pointing at [iptools](https://gitlab.gutocarvalho.net/open/gcn/tools/iptools) 1.1.0 or later), the request page shows the e-mail's domain: when it was registered and how old it is, the registrar, the statuses and the abuse contact (iptools asks the registry's own RDAP server, or whois where there is none), where it is hosted, and whether a site answers on it (a site with its title, a parking or for-sale page, a redirect, or nothing). "Not registered" appears only when the registry says so; an unclear answer shows as unknown. Only the domain leaves aprova; the site check speaks to no internal address (checked when it connects) and the domain's owner sees aprova's address in their log, so say so in the privacy policy. Big e-mail providers (gmail.com, outlook.com, uol.com.br...) are not looked up. It is context, not a check: a new domain says little by itself.
-- Lookups run only when someone opens a pending request (never on the queue, digests or actions), in parallel and within 3 seconds; an answer that doesn't come in time shows as unavailable. Results stay in memory for a day and are never written to the database.
-- **Discussion:** internal comments on each request. The applicant never sees them.
-- **Ask the applicant:** an e-mail with the moderator's question; the request waits, and the answer starts a new round of reviews. With `APROVA_IMAP_*` set, aprova reads the reply-to mailbox every minute and attaches the answer itself: it matches the question's Message-ID, accepts only the applicant's own address (kept as a hash), and drops the quoted text. Moderators can still paste an answer by hand.
-- **Welcome e-mail:** with `mail.welcome: true` on a profile, every new request gets an e-mail right away (built-in text in Portuguese and English, or `welcome_subject`/`welcome_body` from the config) asking who the person is, what they do and what they will post. It is the first item of the request's discussion and is tracked like a question: the reply is attached, and a bounce flags the request "e-mail not delivered" at once. It is not a vote and does not put the request in waiting. Only requests under 72 hours old that nobody has reviewed or e-mailed yet are greeted, so turning it on doesn't mail a backlog; the team's comments don't count, since the applicant never sees them. Services that can be listed without a moderator (`auth: token`, or `digest_token_env`) are greeted within a minute; `auth: moderator` ones when a moderator opens the queue.
-- **Answer deadline:** with `review.reject_unanswered_hours` on a profile (0, off, by default), a request whose question has had no answer for that many hours is rejected on its own, and the applicant gets the standard rejection e-mail; the reason ("no answer within N hours") stays with the team. It covers every service aprova can act on alone: `auth: token` ones, and `auth: moderator` ones that have an `act_token_env` (a service-account token with `admin:read:accounts` and `admin:write:accounts`, used only for aprova's own decisions). Checked every minute.
-- **How it works page:** the panel's top menu explains, per profile and from the running config, what approves or rejects on its own (quorums, blocks, escalation, rounds, bounces).
-- **Bounces:** if the question e-mail comes back undeliverable (a non-existent address), aprova flags the request "e-mail not delivered" in the panel, so a fake sign-up is easy to reject. It reads the sender mailbox too, once a minute (see [Mail](#mail)). Off by default it only flags; `auto_reject_on_bounce: true` makes a bounce reject the request on its own (never for `auth: moderator` services, which have no system token).
-- **Edits:** authors fix their own comments; the old text goes to the decision log.
-- **Escalation:** to the senior roles of a profile, who then decide alone.
-- **Notices:** a digest of pending sign-ups and escalations, by Mattermost webhook and/or direct messages from a bot account on the instance. Both off unless configured; each moderator can turn the bot's messages off in the panel. The bot's recipients can be listed by name or by role on the instance (`recipient_role_ids`, looked up with an `admin:read:accounts` token), and `digest_hours` keeps its digest to a few fixed hours a day. Messages never carry e-mails or reasons.
-- **Rejection:** with an internal reason. The applicant always gets aprova's standard, configurable message (`reject_subject` / `reject_body`), never the reason. Modules reject without messaging the applicant wherever the app allows it, so aprova is the only voice.
-- **Approval e-mail:** optional (`mail.approve`). Once approved, the person also gets aprova's own message, besides the app's: where to sign in and whatever the community wants to point to (rules, conduct, other services).
-- **Profiles:** group services and say which roles approve, bulk reject and decide escalated requests.
-- **API first:** everything the pages do is in the JSON API, with an aprova token made on the "API token" page.
-- Decision log, Portuguese and English.
-
-## Mail
-
-Asking the applicant, reading answers and spotting bounces use two mailboxes, both read over IMAPS once a minute:
-
-- **Sender** — `APROVA_SMTP_USER` (e.g. `aprova@bolha.us`). Questions go out from here (`profiles.*.mail.from`), so it is also the envelope sender: **delivery-status notifications (bounces) return to it.** aprova reads it with the SMTP credentials — on a mail server where one account shares its password across SMTP and IMAP (poste.io, Dovecot, and most others), no extra secret is needed. A failed bounce is matched to its request by the question's Message-ID (carried in the returned message), then the request is flagged and, with `auto_reject_on_bounce`, rejected.
-- **Reply-to** — `APROVA_IMAP_USER` (e.g. `cadastro@bolha.us`), set in `profiles.*.mail.reply_to`. Applicants reply here; aprova attaches the answer.
-
-Keep the two addresses **different**: the readers both mark messages seen, so a bounce landing in the reply mailbox would be marked seen before it could be read as a bounce. Bounce reading turns on only when `APROVA_IMAP_HOST` and `APROVA_SMTP_USER` are set and the two users differ. `auto_reject_on_bounce` (top-level, default `false`) never applies to `auth: moderator` services — a system reject has no moderator token to act with, so those are only flagged.
-
-The "How it works" page lists, per profile, the e-mails the applicant gets (welcome, approval, rejection) as the running config has them, with the keys that change each one and where the file lives (`config_source`, a label or an https link; default the config path).
 
 ## API
 
@@ -267,6 +249,41 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
   -d '{"body": "Same IP as the spam from yesterday."}' $API/requests/main/12345/comment
 ```
 
+## Features
+
+- **Reviews like a pull request:** "I would approve", "I would reject" or "needs more information". A quorum of matching reviews (2 by default, a majority of a panel of three) decides on its own, approving or rejecting with the token of the moderator whose review completes it. A reject blocks an automatic approval; approve and reject at once escalate.
+- **Checks:** signs of automated sign-ups and disposable e-mail (domain or MX host) keep the quorum from approving.
+- **Where it came from:** for apps that record it (Mastodon), the request page shows the sign-up IP, how many other accounts the instance saw at it by status (suspended, disabled, limited, pending, active: counts only, with a link to the instance's own admin search), and, with `lookups.ip_info`, its place, network (ASN) and reverse DNS from an ip-info service ([iptools](https://gitlab.gutocarvalho.net/open/gcn/tools/iptools)). An alert says when the instance acted against another account at that IP; it is shown, never a required check. Rejected accounts are deleted on the instance, so they don't count.
+- **E-mail history:** with `lookups.breaches` (`hibp` for Have I Been Pwned with `APROVA_HIBP_KEY`, `xon` for XposedOrNot), the request page shows in how many public breaches the e-mail appears, and from which years. It is context, not a check: an address in old breaches is old and real, while throwaway addresses made for bots have none. These providers receive the applicant's e-mail; say so in the instance's privacy policy. Without the key, hibp is skipped and the rest still runs.
+- **Reputation:** with `lookups.reputation` (`sfs` for StopForumSpam, no key; `abuseipdb` for AbuseIPDB with `APROVA_ABUSEIPDB_KEY`; `cleantalk` for CleanTalk Block Lists with `APROVA_CLEANTALK_KEY`), the request page shows whether the sign-up IP and the e-mail were reported for spam or abuse: how many reports, the provider's confidence, the last one, and whether the IP is a data center or a Tor exit. StopForumSpam receives the IP and the MD5 of the e-mail, CleanTalk the IP and its SHA-256, AbuseIPDB only the IP. CleanTalk also flags throwaway e-mail services. A source that fails, or a paid plan that lapsed, shows as "unavailable right now" and the page carries on. It is context, not a check: home and mobile IPs are shared.
+- **Domain:** with `lookups.domains: [iptools]` (and `lookups.ip_info` pointing at [iptools](https://gitlab.gutocarvalho.net/open/gcn/tools/iptools) 1.1.0 or later), the request page shows the e-mail's domain: when it was registered and how old it is, the registrar, the statuses and the abuse contact (iptools asks the registry's own RDAP server, or whois where there is none), where it is hosted, and whether a site answers on it (a site with its title, a parking or for-sale page, a redirect, or nothing). "Not registered" appears only when the registry says so; an unclear answer shows as unknown. Only the domain leaves aprova; the site check speaks to no internal address (checked when it connects) and the domain's owner sees aprova's address in their log, so say so in the privacy policy. Big e-mail providers (gmail.com, outlook.com, uol.com.br...) are not looked up. It is context, not a check: a new domain says little by itself.
+- Lookups run only when someone opens a pending request (never on the queue, digests or actions), in parallel and within 3 seconds; an answer that doesn't come in time shows as unavailable. Results stay in memory for a day and are never written to the database.
+- **Discussion:** internal comments on each request. The applicant never sees them.
+- **Ask the applicant:** an e-mail with the moderator's question; the request waits, and the answer starts a new round of reviews. With `APROVA_IMAP_*` set, aprova reads the reply-to mailbox every minute and attaches the answer itself: it matches the question's Message-ID, accepts only the applicant's own address (kept as a hash), and drops the quoted text. Moderators can still paste an answer by hand.
+- **Welcome e-mail:** with `mail.welcome: true` on a profile, every new request gets an e-mail right away (built-in text in Portuguese and English, or `welcome_subject`/`welcome_body` from the config) asking who the person is, what they do and what they will post. It is the first item of the request's discussion and is tracked like a question: the reply is attached, and a bounce flags the request "e-mail not delivered" at once. It is not a vote and does not put the request in waiting. Only requests under 72 hours old that nobody has reviewed or e-mailed yet are greeted, so turning it on doesn't mail a backlog; the team's comments don't count, since the applicant never sees them. Services that can be listed without a moderator (`auth: token`, or `digest_token_env`) are greeted within a minute; `auth: moderator` ones when a moderator opens the queue.
+- **Answer deadline:** with `review.reject_unanswered_hours` on a profile (0, off, by default), a request whose question has had no answer for that many hours is rejected on its own, and the applicant gets the standard rejection e-mail; the reason ("no answer within N hours") stays with the team. It covers every service aprova can act on alone: `auth: token` ones, and `auth: moderator` ones that have an `act_token_env` (a service-account token with `admin:read:accounts` and `admin:write:accounts`, used only for aprova's own decisions). Checked every minute.
+- **How it works page:** the panel's top menu explains, per profile and from the running config, what approves or rejects on its own (quorums, blocks, escalation, rounds, bounces).
+- **Bounces:** if the question e-mail comes back undeliverable (a non-existent address), aprova flags the request "e-mail not delivered" in the panel, so a fake sign-up is easy to reject. It reads the sender mailbox too, once a minute (see [Mail](#mail)). Off by default it only flags; `auto_reject_on_bounce: true` makes a bounce reject the request on its own (never for `auth: moderator` services, which have no system token).
+- **Edits:** authors fix their own comments; the old text goes to the decision log.
+- **Escalation:** to the senior roles of a profile, who then decide alone.
+- **Notices:** a digest of pending sign-ups and escalations, by Mattermost webhook and/or direct messages from a bot account on the instance. Both off unless configured; each moderator can turn the bot's messages off in the panel. The bot's recipients can be listed by name or by role on the instance (`recipient_role_ids`, looked up with an `admin:read:accounts` token), and `digest_hours` keeps its digest to a few fixed hours a day. Messages never carry e-mails or reasons.
+- **Rejection:** with an internal reason. The applicant always gets aprova's standard, configurable message (`reject_subject` / `reject_body`), never the reason. Modules reject without messaging the applicant wherever the app allows it, so aprova is the only voice.
+- **Approval e-mail:** optional (`mail.approve`). Once approved, the person also gets aprova's own message, besides the app's: where to sign in and whatever the community wants to point to (rules, conduct, other services).
+- **Profiles:** group services and say which roles approve, bulk reject and decide escalated requests.
+- **API first:** everything the pages do is in the JSON API, with an aprova token made on the "API token" page.
+- Decision log, Portuguese and English.
+
+## Mail
+
+Asking the applicant, reading answers and spotting bounces use two mailboxes, both read over IMAPS once a minute:
+
+- **Sender** — `APROVA_SMTP_USER` (e.g. `aprova@bolha.us`). Questions go out from here (`profiles.*.mail.from`), so it is also the envelope sender: **delivery-status notifications (bounces) return to it.** aprova reads it with the SMTP credentials — on a mail server where one account shares its password across SMTP and IMAP (poste.io, Dovecot, and most others), no extra secret is needed. A failed bounce is matched to its request by the question's Message-ID (carried in the returned message), then the request is flagged and, with `auto_reject_on_bounce`, rejected.
+- **Reply-to** — `APROVA_IMAP_USER` (e.g. `cadastro@bolha.us`), set in `profiles.*.mail.reply_to`. Applicants reply here; aprova attaches the answer.
+
+Keep the two addresses **different**: the readers both mark messages seen, so a bounce landing in the reply mailbox would be marked seen before it could be read as a bounce. Bounce reading turns on only when `APROVA_IMAP_HOST` and `APROVA_SMTP_USER` are set and the two users differ. `auto_reject_on_bounce` (top-level, default `false`) never applies to `auth: moderator` services — a system reject has no moderator token to act with, so those are only flagged.
+
+The "How it works" page lists, per profile, the e-mails the applicant gets (welcome, approval, rejection) as the running config has them, with the keys that change each one and where the file lives (`config_source`, a label or an https link; default the config path).
+
 ## The agent
 
 Some apps have no API to approve sign-ups: their admin panel is the only way in. For those, `aprova-agent` runs next to the app, inside the app's own image and with the app's own configuration, and runs a fixed recipe that calls the app's own code. aprova reaches it through the `agent` module.
@@ -346,6 +363,10 @@ Recipes:
 
 A module is a package under `modules/` that implements `module.Module` (`Pending`, `Get`, `Approve`, `Reject`, `Caps`) and registers itself in `init`. Add a file to `modules/all` that imports it behind a `no_<name>` build tag. Its tests must pass `moduletest.Run`, the contract every module meets: pending is checked before acting, nothing is approved twice, a request that disappeared is `ErrGone`, and bad ids never reach the app. Use the app's official API; never write to its database. [`AGENTS.md`](AGENTS.md) walks through the whole change. An app with no approval API is a **recipe** for [the agent](#the-agent), not a module.
 
+## Bot account
+
+The app's account on bolha.us, @aprova, is marked as a bot and uses [`docs/bot-avatar.png`](docs/bot-avatar.png) as its avatar, in the style of the other bolha.us bots.
+
 ## Architecture
 
 **Why it exists.** A community with several apps (Mastodon, a forge, a blog, video, photos…) gets sign-ups in each one, each with its own admin page, and the same few moderators have to check them all. Bot and spam sign-ups come in bursts, and one person deciding alone is easy to fool or to overload. aprova puts every pending sign-up in one queue, so moderators review them together, with the same rules for every app.
@@ -402,10 +423,6 @@ aprova holds admin credentials for several apps and decides who gets in, so it i
 
 **Reporting a vulnerability.** Write to contato@gutocarvalho.net. Please don't open a public issue for it.
 
-## Versions
-
-`X.Y.Z-BUILD`: `X.Y.Z` in `VERSION`, `BUILD` the pipeline number. Pin `X.Y.Z-BUILD` in production.
-
 ## Development
 
 ```sh
@@ -416,10 +433,13 @@ Tests that need PostgreSQL skip themselves unless `APROVA_TEST_DB_HOST` is set; 
 
 [`AGENTS.md`](AGENTS.md) is the guide for changing aprova, by hand or with a coding agent: the commands (including a throwaway PostgreSQL in Docker), a map of the code, the rules a change must keep (no data about accounts that aren't pending, ids checked before they reach an app, least privilege on each app, aprova as the only voice on rejection, both languages, no script) with the tests that guard each one, and how to add a module.
 
+## Versions
+
+`X.Y.Z-BUILD`: `X.Y.Z` in `VERSION`, `BUILD` the pipeline number. The image is
+`registry.gutocarvalho.net/images/aprova:X.Y.Z-BUILD` (public); pin that tag in production. What
+changed in each one: [CHANGELOG](CHANGELOG.md).
+
 ## License
 
 AGPL-3.0, see `LICENSE`.
 
-## Bot account
-
-The app's account on bolha.us, @aprova, is marked as a bot and uses [`docs/bot-avatar.png`](docs/bot-avatar.png) as its avatar, in the style of the other bolha.us bots.
