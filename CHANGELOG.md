@@ -3,6 +3,14 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.26.2 — 2026-12-21
+
+- **A crash in one request no longer takes the panel down with it.** The request gets the error page ("Something failed on our side"), or `{"error": "internal"}` on the API, and the details stay in the log. A crash in the background work (session sweep, IMAP, welcome e-mails, unanswered requests, digests) is logged and that piece runs again the next minute; before, it stopped the process.
+- **API tokens last 1, 7 or 30 days**, the lifetimes every app of ours offers; 14 days is no longer listed. Tokens already made keep their date.
+- Every response also says `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin` and a `Permissions-Policy` that turns off camera, microphone and location. The bolha-bar keeps working.
+- The panel reads at most 64 KiB of request headers and the agent 16 KiB (Go's default was 1 MiB); the agent closes idle connections after a minute.
+- Built on goweb 0.28.0, now at `open/base/goweb`. No schema change; no configuration change.
+
 ## 0.26.1 — 2026-12-20
 
 - **A role name with a colon counts for nothing on any instance** (0.26.0 refused it only on the primary). An admin of a sign-in instance could name a role `x:Admin`; it now never matches a qualified role, so no (instance, role) pair can pose as another. `sign_in` URLs must have a plain host name. No schema change beyond 0.26.0; use this version, not 0.26.0.
