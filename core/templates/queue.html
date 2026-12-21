@@ -28,9 +28,9 @@
 <form method="post" action="/bulk-reject">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="service" value="{{.ID}}">
-<h2 class="rule"><span class="dot" aria-hidden="true"></span><span>{{.Name}} · {{tf $T "pending_n" (len .Items)}}</span></h2>
+<h2 class="rule"><span class="dot" aria-hidden="true"></span><span>{{.Name}} · {{tf $T "pending_n" .Total}}</span></h2>
 {{if .Error}}<p class="alert">{{t $T (printf "service_%s" .Error)}}</p>
-{{else if not .Items}}<p class="empty">{{$T.queue_empty}}</p>
+{{else if not .Items}}<p class="empty">{{if .Total}}{{$T.queue_later}}{{else}}{{$T.queue_empty}}{{end}}</p>
 {{else}}<div class="tablebox">
 <table class="queue">
 <thead><tr>
@@ -63,4 +63,5 @@
 </section>
 {{end}}
 {{end}}
+{{template "pager" .}}
 {{template "foot" .}}

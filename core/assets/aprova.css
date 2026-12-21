@@ -187,3 +187,9 @@ pre.token{border-color:var(--accent);background:var(--accent-soft)}
 .mail summary .on{color:var(--ok)}
 .mail summary .off{color:var(--text-faint)}
 .mail pre{margin:6px 0 12px}
+
+/* pages of a list (queue, log): previous · showing x–y of z · next, as pills */
+.pager{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:28px 0 0}
+.pager .at{font-family:var(--mono);font-size:.8rem;color:var(--text-dim)}
+.pager span.pilltab{color:var(--text-faint);cursor:default}
+.pager span.pilltab:hover{color:var(--text-faint);border-color:var(--border)}

@@ -448,6 +448,7 @@ type viewData struct {
 	Filter                        string
 	Req                           requestView
 	Audit                         []auditEntry
+	Pager                         pager // the page of the queue or the log shown
 	Mail                          bool
 	Filters                       []string
 	DM                            bool         // this moderator is a recipient of the bot's messages
@@ -541,6 +542,8 @@ type serviceView struct {
 	Error   string     `json:"error"`
 	Items   []itemView `json:"items"`
 	CanBulk bool       `json:"can_bulk"`
+	// Total is the service's count of the list, whatever page Items holds.
+	Total int `json:"total"`
 }
 
 type profileView struct {
@@ -623,6 +626,14 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request, sess sessio
 		}
 		v.Profiles = append(v.Profiles, pv)
 	}
+	// One page of what the filter keeps; the cards and counts above are over all of it.
+	v.Pager = newPager("/queue", url.Values{"p": {v.Profile}, "f": {v.Filter}}, pageParam(r), panelPageSize, queueTotal(v.Profiles))
+	windowQueue(v.Profiles, v.Pager.offset, v.Pager.pageSize)
+	if v.Pager.Page > 1 { // past the first page, only the services with requests on it
+		for i := range v.Profiles {
+			v.Profiles[i].Services = slices.DeleteFunc(v.Profiles[i].Services, func(sv serviceView) bool { return len(sv.Items) == 0 })
+		}
+	}
 	// The bot writes to local accounts of the primary instance; someone signed in
 	// elsewhere is never one of them, even with the same username.
 	acct := strings.ToLower(sess.Acct)
@@ -703,7 +714,13 @@ func (s *Server) serviceQueue(ctx context.Context, sess session, svc *service, d
 		return sv
 	}
 	stale := time.Duration(s.cfg.Checks.InfoStaleDays) * 24 * time.Hour
-	sort.Slice(reqs, func(i, j int) bool { return reqs[i].Created.Before(reqs[j].Created) })
+	// Oldest first, the id breaking ties, so a page holds the same requests from one view to the next.
+	sort.Slice(reqs, func(i, j int) bool {
+		if !reqs[i].Created.Equal(reqs[j].Created) {
+			return reqs[i].Created.Before(reqs[j].Created)
+		}
+		return reqs[i].ID < reqs[j].ID
+	})
 	for _, q := range reqs {
 		st := states[q.ID]
 		c := counts[q.ID]
@@ -742,7 +759,14 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, sess sessio
 		ids = append(ids, p.id)
 	}
 	v := s.view(r, sess, "audit")
-	list, err := s.db.auditLog(r.Context(), ids, 300)
+	total, err := s.db.auditCount(r.Context(), ids)
+	if err != nil {
+		log.Printf("audit: %v", err)
+		s.renderError(w, r, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	v.Pager = newPager("/audit", nil, pageParam(r), panelPageSize, total)
+	list, err := s.db.auditLog(r.Context(), ids, v.Pager.pageSize, v.Pager.offset)
 	if err != nil {
 		log.Printf("audit: %v", err)
 		s.renderError(w, r, http.StatusServiceUnavailable, "unavailable")

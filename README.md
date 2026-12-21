@@ -206,14 +206,16 @@ The API follows the same rules as the pages: you see only the profiles your role
 | `GET /api/v1/openapi.json` | The contract (OpenAPI 3.1), public; the page `/api-docs` shows it for people |
 | `GET /api/v1/health` | Health in goweb's standard format (database) |
 | `GET /api/v1/me` | Account, role, the instance you signed in with, visible profiles, modules |
-| `GET /api/v1/queue` | Pending requests per profile and service, with counts by status |
-| `GET /api/v1/search?email=` | Pending requests with that e-mail, in every visible service |
+| `GET /api/v1/queue` | Pending requests per profile and service, with counts by status; paged (below) |
+| `GET /api/v1/search?email=` | Pending requests with that e-mail, in every visible service; paged |
 | `GET /api/v1/requests/{service}/{id}` | One request: checks, reviews, tally, discussion, what you may do |
 | `POST /api/v1/requests/{service}/{id}/{action}` | An action (below); JSON body `{"verdict": "...", "body": "..."}` |
 | `PATCH /api/v1/requests/{service}/{id}/comments/{comment}` | Fix the text of one of your own comments; JSON body `{"body": "..."}` |
-| `GET /api/v1/audit` | Decision log of the visible profiles (latest 300 entries); `via` is `api:<token id>` for an action taken with a token, empty from the panel |
+| `GET /api/v1/audit` | Decision log of the visible profiles, newest first; paged; `via` is `api:<token id>` for an action taken with a token, empty from the panel |
 
 `{service}` is the service id from the configuration (`services:` keys; in the queue, `profiles[].services[].id`) and `{id}` is the request id in that app (`items[].id`).
+
+**Lists come a page at a time.** `/queue`, `/search` and `/audit` take `?limit=` (1–200, default 50) and `?offset=` (0–1,000,000, default 0) and answer `total`, `limit` and `offset` next to the list (`profiles`, `requests`, `entries`); anything out of range is `400 bad_parameter`. In the queue the requests are read in order (profile, service, oldest first) and cut there: each profile's `counts` and each service's `total` are over the whole queue, while `items` hold only the page. To read everything, ask again with `offset` + `limit` until `offset` reaches `total`.
 
 In the queue, each item has `status` (`new`, `reviewing`, `ready`, `blocked`, `awaiting`, `escalated`), `approvals`, `rejects`, `needed`, `flags` (failed checks), `stale` and `undeliverable` (the question e-mail bounced). The request view adds `can_review`, `can_decide`, `would_approve` / `would_reject` (your vote completes the quorum) and `my_vote`.
 
@@ -238,7 +240,7 @@ Errors come as `{"error": "code", "message": "..."}` (goweb's standard body; pro
 | Status | Code | |
 |---|---|---|
 | 401 | `missing_token`, `bad_token` | No aprova token, or expired, revoked or the role was lost |
-| 400 | `bad_json`, `too_long`, `bad_text`, `email` | Body not JSON, text over the limit, text with control characters (only newline and tab) or not UTF-8, bad `email` in search |
+| 400 | `bad_json`, `too_long`, `bad_text`, `email`, `bad_parameter` | Body not JSON, text over the limit, text with control characters (only newline and tab) or not UTF-8, bad `email` in search, `limit`/`offset` out of range |
 | 403 | `forbidden`, `unauthorized`, `not_your_comment` | Your role can't do that, or the token has no `requests:act` for a write; the app refused the credentials; not your comment |
 | 404 | `not_found` | Unknown service, request, action, or a profile you don't see |
 | 422 | `empty`, `reason_required`, `question_required`, `note_required`, `why_required`, `bad_verdict`, `not_waiting`, `mail` | Something the request needs; fix it and send again |
@@ -252,6 +254,7 @@ API=https://aprova.example.org/api/v1
 
 curl -s -H "Authorization: Bearer $TOKEN" $API/me
 curl -s -H "Authorization: Bearer $TOKEN" $API/queue
+curl -s -H "Authorization: Bearer $TOKEN" "$API/audit?limit=100&offset=100"   # the second page of 100
 curl -s -H "Authorization: Bearer $TOKEN" "$API/search?email=someone@example.org"
 curl -s -H "Authorization: Bearer $TOKEN" $API/requests/main/12345
 

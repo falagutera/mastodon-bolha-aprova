@@ -571,9 +571,18 @@ func audit(ctx context.Context, tx pgx.Tx, e auditEntry) error {
 	return err
 }
 
-func (s *store) auditLog(ctx context.Context, profiles []string, limit int) ([]auditEntry, error) {
+// auditCount is how many entries the log holds for these profiles.
+func (s *store) auditCount(ctx context.Context, profiles []string) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE profile = ANY($1)`, profiles).Scan(&n)
+	return n, err
+}
+
+// auditLog is one page of the log of these profiles, newest first (paging.go says why
+// OFFSET is safe here).
+func (s *store) auditLog(ctx context.Context, profiles []string, limit, offset int) ([]auditEntry, error) {
 	rows, err := s.pool.Query(ctx, `SELECT at, actor_acct, profile, service, request_id, username, action, detail, result, via
-		FROM audit_log WHERE profile = ANY($1) ORDER BY id DESC LIMIT $2`, profiles, limit)
+		FROM audit_log WHERE profile = ANY($1) ORDER BY id DESC LIMIT $2 OFFSET $3`, profiles, limit, offset)
 	if err != nil {
 		return nil, err
 	}

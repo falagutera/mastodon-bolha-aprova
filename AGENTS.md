@@ -65,6 +65,7 @@ and `t.Log(body)`. `TestEveryPageRenders` executes every template in both langua
 | `cmd/aprova-agent/` | the agent: `main.go` (signed handler, one decision at a time), `recipes.go` + `recipes/`, `script.go` (runs a recipe, no shell) |
 | `core/config.go` | YAML + env, `validate` (https only, modules on only when listed, `sign_in` instances, role keys, `auth: moderator` only on a sign-in instance whose profile names only that instance's roles) |
 | `core/server.go` | routes, `page`/`action` wrappers (session, same-site, CSRF, 64 KiB form), `securityHeaders` (CSP), queue |
+| `core/paging.go` | the pager of the panel and the API's pages (why OFFSET is safe for the log) |
 | `core/actions.go` | `buildRequest` and `act`: every page and API action ends here; `apply` holds the review/quorum logic |
 | `core/policy.go` | who may view, review, decide, bulk-reject, de-escalate; `tally` (one quorum for both directions) |
 | `core/auth.go`, `core/api.go`, `core/crypto.go` | OAuth sign-in on each sign-in instance (one callback, the instance in the sealed state), sessions (tokens sealed with AES-GCM), role re-check on the person's own instance, API tokens and their scopes |
@@ -131,7 +132,10 @@ A change that weakens one of these is a bug, even if no test catches it yet.
     flash keys go in `flashes` and need `flash_<key>`. A key missing from a language renders the raw id;
     for checks and bot-signal details `TestEveryCheckAndDetailHasTexts` catches that, elsewhere nothing does.
 11. **Bounded work.** Outbound HTTP uses the core's client (`New` in `server.go`, 15 s timeout); responses go
-    through `io.LimitReader`; forms are capped at 64 KiB, comments at `maxText`. The agent takes no code from the
+    through `io.LimitReader`; forms are capped at 64 KiB, comments at `maxText`. Lists come a page at a time
+    (`core/paging.go`): the panel `?page=` of 50, the API goweb's `?limit=&offset=` with `total` (400 `bad_parameter`
+    out of range); the log is cut in SQL, the queue in memory after its counts (`TestPagerBoundsAndLinks`,
+    `TestQueuePages`, `TestAPIQueueAndSearchPaged`, `TestAuditLogPagesInSQL`, `TestAuditPagesOverVisibleProfiles`). The agent takes no code from the
     network. And every module can be left out with `-tags no_<name>` (the loop in Commands).
 12. **A person is an account on one instance.** People sign in from the primary `instance` or a `sign_in`
     entry; their identity is `ident{Inst, ID}` (`Inst` "" for the primary, the host for the others: the same key

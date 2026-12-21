@@ -43,6 +43,7 @@ var apiMessages = map[string]string{
 	"bad_text":         "the text has control characters (only newline and tab) or is not UTF-8",
 	"email":            "email: one address, up to 320 characters",
 	"not_your_comment": "only the author edits a comment",
+	"bad_parameter":    "limit is 1-200 and offset 0-1000000",
 }
 
 func (s *Server) apiSession(w http.ResponseWriter, r *http.Request) (session, bool) {
@@ -145,6 +146,10 @@ func (s *Server) apiRoutes(mux *http.ServeMux) *gapi.Router {
 		writeJSON(w, http.StatusOK, map[string]any{"version": Version, "acct": sess.Acct, "role": sess.Role, "instance": inst, "profiles": ps, "modules": s.cfg.Enabled()})
 	})
 	handle("GET /queue", func(w http.ResponseWriter, r *http.Request, sess session) {
+		pg, ok := apiPage(w, r)
+		if !ok {
+			return
+		}
 		var out []profileView
 		for _, p := range s.visibleProfiles(sess.Role) {
 			pv := profileView{ID: p.id, Name: p.Name, Counts: map[string]int{}}
@@ -157,13 +162,24 @@ func (s *Server) apiRoutes(mux *http.ServeMux) *gapi.Router {
 			}
 			out = append(out, pv)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"version": Version, "profiles": out})
+		// counts are over the whole queue; items hold one page of it, read in order
+		// (profile, service, oldest first), and each service says its total.
+		total := windowQueue(out, pg.Offset, pg.Limit)
+		writeJSON(w, http.StatusOK, struct {
+			Version string `json:"version"`
+			gapi.List
+			Profiles []profileView `json:"profiles"`
+		}{Version, gapi.List{Total: total, Limit: pg.Limit, Offset: pg.Offset}, out})
 	})
 	// search finds pending requests by e-mail, for the help desk's link to aprova.
 	handle("GET /search", func(w http.ResponseWriter, r *http.Request, sess session) {
 		email := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("email")))
 		if email == "" || !strings.Contains(email, "@") || len(email) > 320 {
 			apiError(w, http.StatusBadRequest, "email")
+			return
+		}
+		pg, ok := apiPage(w, r)
+		if !ok {
 			return
 		}
 		var found []itemView
@@ -176,7 +192,12 @@ func (s *Server) apiRoutes(mux *http.ServeMux) *gapi.Router {
 				}
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"version": Version, "requests": found})
+		page, l := gapi.Window(found, pg)
+		writeJSON(w, http.StatusOK, struct {
+			Version string `json:"version"`
+			gapi.List
+			Requests []itemView `json:"requests"`
+		}{Version, l, page})
 	})
 	handle("GET /requests/{service}/{id}", func(w http.ResponseWriter, r *http.Request, sess session) {
 		svc, ok := s.services[r.PathValue("service")]
@@ -257,17 +278,42 @@ func (s *Server) apiRoutes(mux *http.ServeMux) *gapi.Router {
 		writeJSON(w, http.StatusOK, map[string]string{"version": Version, "result": "edited"})
 	})
 	handle("GET /audit", func(w http.ResponseWriter, r *http.Request, sess session) {
+		pg, ok := apiPage(w, r)
+		if !ok {
+			return
+		}
 		var ids []string
 		for _, p := range s.visibleProfiles(sess.Role) {
 			ids = append(ids, p.id)
 		}
-		list, err := s.db.auditLog(r.Context(), ids, 300)
+		total, err := s.db.auditCount(r.Context(), ids)
 		if s.apiFailed(w, err) {
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"version": Version, "entries": list})
+		list, err := s.db.auditLog(r.Context(), ids, pg.Limit, pg.Offset)
+		if s.apiFailed(w, err) {
+			return
+		}
+		if list == nil {
+			list = []auditEntry{}
+		}
+		writeJSON(w, http.StatusOK, struct {
+			Version string `json:"version"`
+			gapi.List
+			Entries []auditEntry `json:"entries"`
+		}{Version, gapi.List{Total: total, Limit: pg.Limit, Offset: pg.Offset}, list})
 	})
 	return rt
+}
+
+// apiPage reads the standard ?limit=&offset=; out of range it answers 400 bad_parameter.
+func apiPage(w http.ResponseWriter, r *http.Request) (gapi.Page, bool) {
+	pg, err := gapi.ParsePage(r)
+	if err != nil {
+		apiError(w, http.StatusBadRequest, gapi.CodeBadParameter)
+		return pg, false
+	}
+	return pg, true
 }
 
 var actions = []string{"review", "approve", "reject", "escalate", "deescalate", "answer", "comment"}

@@ -24,10 +24,11 @@ func TestEveryPageRenders(t *testing.T) {
 	}
 	for _, lang := range supportedLangs {
 		v := viewData{T: strs(lang), Lang: lang, Version: "test", Domain: "aprova.example", Acct: "ana", Role: "Sábios", CSRF: "c",
-			Flash: "x", Error: "y", Modules: []string{"mastodon"}, Message: "m", Filters: filters, Mail: true, Filter: "new"}
+			Flash: "x", Error: "y", Modules: []string{"mastodon"}, Message: "m", Filters: filters, Mail: true, Filter: "new",
+			Pager: newPager("/queue", map[string][]string{"f": {"new"}}, 2, 1, 3)}
 		item := itemView{Service: "s", ID: "1", Username: "u", Email: "e@x", Reason: "r", Status: "ready", Approvals: 2, Needed: 2, Stale: true, Flags: []string{checkBotSignal}, CanBulk: true}
 		v.Profiles = []profileView{{ID: "p", Name: "P", Counts: map[string]int{"ready": 1}, Services: []serviceView{
-			{ID: "s", Name: "S", CanBulk: true, Items: []itemView{item}}, {ID: "t", Name: "T", Error: "unavailable"}, {ID: "u", Name: "U"}}}}
+			{ID: "s", Name: "S", CanBulk: true, Items: []itemView{item}, Total: 1}, {ID: "t", Name: "T", Error: "unavailable"}, {ID: "u", Name: "U"}, {ID: "v", Name: "V", Total: 4}}}}
 		for _, kind := range []string{kindComment, kindReview + "_approve", kindReview + "_reject", kindEscalate, kindDeescalate, kindInfoQuestion, kindInfoAnswer, kindRejectReason, kindApproveNote} {
 			v.Req.Comments = append(v.Req.Comments, comment{Round: 1, Author: "a", Kind: kind, Body: "<b>x</b>", At: time.Now()})
 		}

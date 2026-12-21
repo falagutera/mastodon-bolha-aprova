@@ -3,6 +3,14 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.27.0 — 2026-12-21
+
+- **The queue and the decision log come a page at a time.** The panel shows 50 rows per page with "← Previous · Showing 51–100 of 230 · page 2 of 5 · Next →" under the list (pills, both languages). The queue's links keep the profile tab and the status filter; the cards on top and each service's "N pending" still count the whole queue, and a service whose requests are all on other pages says so on page 1. A page number past the end (the queue shrank while the tab was open) shows the last page. The log used to stop at the latest 300 entries; now every entry is reachable.
+- **API: `GET /api/v1/queue`, `/search` and `/audit` take `?limit=` (1–200, default 50) and `?offset=`** and answer `total`, `limit` and `offset` next to `profiles`, `requests` and `entries`, which keep their names and shapes; each service in the queue gains `total`. Out of range is `400 bad_parameter`.
+- **Changed for API clients:** without `limit`, `/queue` returns the first 50 requests (it returned all) and `/audit` the latest 50 (it returned 300, and the most a page holds is 200); read on with `offset` until it reaches `total`. The queue's `counts` are still over all of it. An empty `/search` or `/audit` answers `[]`, not `null`.
+- Requests created in the same second are ordered by id too, so a page keeps the same rows from one view to the next.
+- No schema change (the log's paging uses the existing `audit_log_profile` index); no configuration change.
+
 ## 0.26.2 — 2026-12-21
 
 - **A crash in one request no longer takes the panel down with it.** The request gets the error page ("Something failed on our side"), or `{"error": "internal"}` on the API, and the details stay in the log. A crash in the background work (session sweep, IMAP, welcome e-mails, unanswered requests, digests) is logged and that piece runs again the next minute; before, it stopped the process.

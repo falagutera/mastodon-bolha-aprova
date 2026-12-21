@@ -40,3 +40,8 @@
 </body>
 </html>
 {{end}}
+{{define "pager"}}{{with .Pager}}{{if gt .Pages 1}}<nav class="pager" aria-label="{{$.T.pager}}">
+  {{if .Prev}}<a class="pilltab" href="{{.Prev}}" rel="prev">← {{$.T.pager_prev}}</a>{{else}}<span class="pilltab" aria-disabled="true">← {{$.T.pager_prev}}</span>{{end}}
+  <span class="at">{{tf $.T "pager_showing" .From .To .Total}} · {{tf $.T "pager_page" .Page .Pages}}</span>
+  {{if .Next}}<a class="pilltab" href="{{.Next}}" rel="next">{{$.T.pager_next}} →</a>{{else}}<span class="pilltab" aria-disabled="true">{{$.T.pager_next}} →</span>{{end}}
+</nav>{{end}}{{end}}{{end}}

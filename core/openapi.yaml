@@ -76,6 +76,10 @@ paths:
     get:
       tags: [queue]
       summary: Pending sign-ups, by profile and service.
+      description: "One page of the queue: the requests read in order (profile, service, oldest first) are cut at offset and limit; each profile's counts and each service's total are over the whole queue."
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
       responses:
         "200":
           description: The queue.
@@ -83,10 +87,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [version, profiles]
+                required: [version, profiles, total, limit, offset]
                 properties:
                   version: { type: string }
                   profiles: { type: [array, "null"], items: { $ref: "#/components/schemas/Profile" } }
+                  total: { type: integer, description: "requests in the whole queue" }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        "400": { $ref: "#/components/responses/BadParameter" }
         "401": { $ref: "#/components/responses/Unauthorized" }
   /api/v1/search:
     get:
@@ -94,18 +102,23 @@ paths:
       summary: Pending sign-ups with this e-mail.
       parameters:
         - { name: email, in: query, required: true, schema: { type: string, maxLength: 320 }, description: "the address, any case" }
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
       responses:
         "200":
-          description: Matches.
+          description: One page of the matches.
           content:
             application/json:
               schema:
                 type: object
-                required: [version, requests]
+                required: [version, requests, total, limit, offset]
                 properties:
                   version: { type: string }
-                  requests: { type: [array, "null"], items: { $ref: "#/components/schemas/Item" } }
-        "400": { $ref: "#/components/responses/BadRequest" }
+                  requests: { type: array, items: { $ref: "#/components/schemas/Item" } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        "400": { description: "email (no address) or bad_parameter (limit or offset out of range)", content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
   /api/v1/requests/{service}/{id}:
     parameters:
@@ -178,18 +191,25 @@ paths:
   /api/v1/audit:
     get:
       tags: [audit]
-      summary: The last 300 decisions of the profiles you see.
+      summary: The decisions of the profiles you see, newest first, one page at a time.
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
       responses:
         "200":
-          description: The log.
+          description: One page of the log.
           content:
             application/json:
               schema:
                 type: object
-                required: [version, entries]
+                required: [version, entries, total, limit, offset]
                 properties:
                   version: { type: string }
-                  entries: { type: [array, "null"], items: { type: object, description: "at, actor_acct, profile, service, request_id, username, action, detail, result, and via: empty from the panel, api:<token id> through an API token" } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+                  entries: { type: array, items: { type: object, description: "at, actor_acct, profile, service, request_id, username, action, detail, result, and via: empty from the panel, api:<token id> through an API token" } }
+        "400": { $ref: "#/components/responses/BadParameter" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 components:
   securitySchemes:
@@ -197,6 +217,8 @@ components:
   parameters:
     Service: { name: service, in: path, required: true, schema: { type: string }, description: "the service id, as in /queue" }
     ID: { name: id, in: path, required: true, schema: { type: string }, description: "the request id on that service" }
+    limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 }, description: "rows per page; out of range is 400 bad_parameter" }
+    offset: { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }, description: "rows to skip; out of range is 400 bad_parameter" }
   schemas:
     Problem:
       type: object
@@ -235,8 +257,10 @@ components:
               name: { type: string }
               error: { type: string }
               can_bulk: { type: boolean }
+              total: { type: integer, description: "this service's requests in the whole queue, whatever page items holds" }
               items: { type: [array, "null"], items: { $ref: "#/components/schemas/Item" } }
   responses:
+    BadParameter: { description: "bad_parameter: limit is 1-200 and offset 0-1000000", content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     BadRequest: { description: bad request, content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     Unauthorized: { description: "missing_token or bad_token", content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     Forbidden: { description: "your role can't do that, or the token lacks requests:act", content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
