@@ -73,6 +73,7 @@ and `t.Log(body)`. `TestEveryPageRenders` executes every template in both langua
 | `core/rules.go` | the "How it works" page, built from the running config |
 | `core/i18n.go`, `core/templates/`, `core/assets/` | every text in `en` and `pt-BR`; HTML templates; CSS and fonts |
 | `schema.sql` | tables and **every grant** to the `aprova` role (the app can't alter its schema) |
+| `docs/decisions/` | why aprova differs from the template (open/base/go-app-template): 0002 own Mastodon sign-in, 0003 PostgreSQL only with `schema.sql` by the owner, 0004 tickers in the panel (and why two replicas act once), 0005 web tokens that act, 0006 own SMTP/Mattermost/DM code. An expensive change gets a new record in the same commit |
 
 Tests: `core/harness_test.go` builds the world (fake Mastodon instances `bolha` and `jorn`, both sign-in instances
 with their own OAuth app and people whose account ids repeat, `loginJorn` signs in through the second; fake GitLab,
