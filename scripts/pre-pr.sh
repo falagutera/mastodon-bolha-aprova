@@ -38,7 +38,7 @@ repo_tests() {
 # ---------------------------------------------------------------- end of per-repo settings
 
 # Images and versions of the shared security stage (open/base/ci-templates, security.yml).
-BL_IMAGE=ghcr.io/betterleaks/betterleaks:v1.10.1
+BL_IMAGE=ghcr.io/betterleaks/betterleaks:v2.0.3
 TRIVY_IMAGE=aquasec/trivy:latest
 SEC_GO_IMAGE=golang:alpine
 SEMGREP_IMAGE=semgrep/semgrep:latest
@@ -255,12 +255,12 @@ if [ "$QUICK" = 0 ]; then
 fi
 
 # ---------------------------------------------------------------- secrets
-# CI's betterleaks config: the repo's .gitleaks.toml (or the default rules) plus the house rules
-# of security.yml; keep them in sync. Findings are always redacted. Never pass -v/--validation:
-# validation sends what was found to the provider.
+# CI's betterleaks config: the repo's .betterleaks.toml (betterleaks 2 format, or the default rules)
+# plus the house rules of security.yml; keep them in sync. Findings are always redacted. Never pass
+# -v/--validate or -a/--analyze: those send what was found to the provider.
 mkdir -p "$WORK/bl"
-if [ -f "$SNAP/.gitleaks.toml" ]; then
-	printf '[extend]\npath = "/src/.gitleaks.toml"\n\n' >"$WORK/bl/betterleaks.toml"
+if [ -f "$SNAP/.betterleaks.toml" ]; then
+	printf '[extend]\npath = "/src/.betterleaks.toml"\n\n' >"$WORK/bl/betterleaks.toml"
 else
 	printf '[extend]\nuseDefault = true\n\n' >"$WORK/bl/betterleaks.toml"
 fi
@@ -270,25 +270,24 @@ cat >>"$WORK/bl/betterleaks.toml" <<'TOML'
 id = "authorization-hex-token"
 description = "Hex token in an authorization field (e.g. the Latitude.sh lsh CLI config)"
 regex = '''(?i)["']?authorization["']?\s*[:=]\s*["']([0-9a-f]{32,64})["']'''
-secretGroup = 1
+valueGroup = 1
 keywords = ["authorization"]
 
 [[rules]]
 id = "latitude-api-token"
 description = "Latitude.sh API token in a variable or setting"
 regex = '''(?i)latitude(?:[_-]?sh)?[_-]?(?:api[_-]?)?(?:token|key|auth)["']?\s*[:=]\s*["']?([0-9a-f]{32,64})\b'''
-secretGroup = 1
+valueGroup = 1
 keywords = ["latitude"]
 
 [[rules]]
 id = "url-with-password"
 description = "URL with a password embedded (scheme://user:password@host)"
 regex = '''[a-z][a-z0-9+.-]{1,15}://[a-z0-9._%-]{1,64}:([^\s/@'"$`{}<>*]{8,})@[a-z0-9-]+(?:\.[a-z0-9-]+)+'''
-secretGroup = 1
-entropy = 3.0
+valueGroup = 1
+filter = '''entropy(finding.secret) <= 3.0'''
 keywords = ["://"]
 TOML
-printf '{{ range . }}  {{ .RuleID }}  {{ .File }}:{{ .StartLine }}{{ if .Commit }}  commit {{ printf "%%.12s" .Commit }}{{ end }}\n{{ end }}' >"$WORK/bl/findings.tmpl"
 
 bl() { # bl SRC ARGS...: betterleaks on SRC mounted read-only at /src
 	src=$1
@@ -296,10 +295,9 @@ bl() { # bl SRC ARGS...: betterleaks on SRC mounted read-only at /src
 	dk -v "$src:/src:ro" -v "$WORK/bl:/cfg:ro" \
 		-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
 		--entrypoint "" "$BL_IMAGE" betterleaks "$@" --config /cfg/betterleaks.toml \
-		--redact --no-banner --no-color --exit-code 1 \
-		-f template --report-template /cfg/findings.tmpl --report-path -
+		--redact --no-banner --no-color --exit-code 1
 }
-step "betterleaks (working tree)" block bl "$SNAP" dir /src
+step "betterleaks (working tree)" block bl "$SNAP" fs /src
 
 BASE=""
 if [ "$GIT" = 1 ]; then
@@ -319,7 +317,7 @@ else
 		record PASS "betterleaks (branch commits)" "no commits ahead of $BASE"
 		printf '==> betterleaks (branch commits)\n    PASS (no commits ahead of %s)\n' "$BASE"
 	else
-		step "betterleaks (branch commits)" block bl "$ROOT" git /src --log-opts="$BASE..HEAD"
+		step "betterleaks (branch commits)" block bl "$ROOT" git /src --revision="$BASE..HEAD"
 	fi
 fi
 
