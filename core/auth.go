@@ -327,7 +327,7 @@ func (s *Server) recheck(ctx context.Context, sess session) (session, bool, erro
 // revoking aprova under the instance's authorized apps, ends the token before
 // then. Signing out of the instance's web pages does not: that ends the browser's
 // own token there, not aprova's.
-var apiTokenDays = []int{1, 7, 14, 30}
+var apiTokenDays = []int{1, 7, 30}
 
 // handleAPIDocs is the API page (goweb apidocs, the same in every app), built from the
 // embedded contract: public, so someone with a token reads the docs again. Signed in, it

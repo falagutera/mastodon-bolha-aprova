@@ -889,9 +889,14 @@ func TestAPITokenLifetime(t *testing.T) {
 	if apiTokenRe.MatchString(page) || !strings.Contains(page, `name="days" value="30"`) {
 		t.Fatal("the page shows the lifetimes and makes no token")
 	}
-	_, _, page = b.do(http.MethodPost, "/api-docs", url.Values{"csrf": {b.csrf}, "action": {"create"}, "name": {"x"}, "days": {"365"}})
-	if apiTokenRe.MatchString(page) {
-		t.Error("a lifetime off the list made a token")
+	if strings.Contains(page, `name="days" value="14"`) {
+		t.Error("the page offers 14 days; the standard is 1, 7 or 30")
+	}
+	for _, days := range []string{"365", "14"} {
+		_, _, page = b.do(http.MethodPost, "/api-docs", url.Values{"csrf": {b.csrf}, "action": {"create"}, "name": {"x"}, "days": {days}})
+		if apiTokenRe.MatchString(page) {
+			t.Errorf("a lifetime off the list (%s days) made a token", days)
+		}
 	}
 	_, _, page = b.do(http.MethodPost, "/api-docs", url.Values{"csrf": {b.csrf}, "action": {"create"}, "name": {"x"}, "days": {"30"}})
 	tok := apiTokenRe.FindString(page)
