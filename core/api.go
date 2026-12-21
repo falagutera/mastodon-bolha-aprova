@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
+	gapi "gitlab.gutocarvalho.net/open/base/goweb/api"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
-	gapi "gitlab.gutocarvalho.net/open/gcn/goweb/api"
 )
 
 // The contract, served at /api/v1/openapi.json and held against the routes by

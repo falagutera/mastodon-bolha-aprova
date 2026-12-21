@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	gapi "gitlab.gutocarvalho.net/open/gcn/goweb/api"
+	gapi "gitlab.gutocarvalho.net/open/base/goweb/api"
 )
 
 // A token reads; it acts (votes, decides, comments) only when requests:act was ticked on

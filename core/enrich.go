@@ -5,7 +5,7 @@ import (
 	"log"
 	"sync"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
+	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
 
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
 )

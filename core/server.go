@@ -6,8 +6,8 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	gapi "gitlab.gutocarvalho.net/open/gcn/goweb/api"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
+	gapi "gitlab.gutocarvalho.net/open/base/goweb/api"
+	"gitlab.gutocarvalho.net/open/base/goweb/apidocs"
 	"html/template"
 	"io/fs"
 	"log"
@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/internal/relnotes"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
 //go:embed templates/*.html

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
 // Every page renders in every language, with data in every branch. A template

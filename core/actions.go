@@ -15,8 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/lookup"
 )
 
 const maxText = 4000

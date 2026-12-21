@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	gapi "gitlab.gutocarvalho.net/open/gcn/goweb/api"
+	gapi "gitlab.gutocarvalho.net/open/base/goweb/api"
 	"net/http"
 	"net/url"
 	"regexp"
