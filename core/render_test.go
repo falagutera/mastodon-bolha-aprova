@@ -243,7 +243,7 @@ func TestEveryCheckAndDetailHasTexts(t *testing.T) {
 	}
 }
 
-// The pages follow the bolha.io look (open/gcn/ui VISUAL.md): family, brand bubble,
+// The pages follow the bolha.io look (open/base/ui VISUAL.md): family, brand bubble,
 // hero kicker, the key word in the accent and the standard footer; no web fonts.
 func TestPagesFollowTheLook(t *testing.T) {
 	tmpl, err := parseTemplates(nil)

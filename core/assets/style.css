@@ -1,5 +1,5 @@
-/* open/gcn/ui 0.5.0 — the look of our apps (VISUAL.md). Copied into each app by
-   open/gcn/ui sync.sh: do not edit the copy, change it there and sync.
+/* open/base/ui 0.5.1 — the look of our apps (VISUAL.md). Copied into each app by
+   open/base/ui sync.sh: do not edit the copy, change it there and sync.
    Tokens and components are numeros's; <html data-family="gcn"> swaps the yellow accent
    for the red one. Light and dark follow the system. Ubuntu font, system fonts as fallback. */
 /* Ubuntu and Ubuntu Mono (Ubuntu Font Licence 1.0, fonts/LICENCE.txt), the font of the Bolha UI
