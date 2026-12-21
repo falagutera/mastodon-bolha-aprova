@@ -468,5 +468,5 @@ changed in each one: [CHANGELOG](CHANGELOG.md).
 
 ## License
 
-AGPL-3.0, see `LICENSE`.
+MIT, see `LICENSE`.
 
