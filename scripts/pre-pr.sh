@@ -9,7 +9,7 @@
 #
 # Canonical copy: open/bolha/ajuda, scripts/pre-pr.sh. Every app carries a copy that differs only
 # in the "Per-repo settings" block below; change the canonical one first, then copy it.
-# The shared CI stage it mirrors: open/gcn/ci-templates, security.yml.
+# The shared CI stage it mirrors: open/base/ci-templates, security.yml.
 set -u
 
 # ---------------------------------------------------------------- Per-repo settings
@@ -37,7 +37,7 @@ repo_tests() {
 }
 # ---------------------------------------------------------------- end of per-repo settings
 
-# Images and versions of the shared security stage (open/gcn/ci-templates, security.yml).
+# Images and versions of the shared security stage (open/base/ci-templates, security.yml).
 BL_IMAGE=ghcr.io/betterleaks/betterleaks:v1.10.1
 TRIVY_IMAGE=aquasec/trivy:latest
 SEC_GO_IMAGE=golang:alpine
