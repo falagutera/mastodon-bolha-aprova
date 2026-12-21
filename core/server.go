@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -160,11 +161,11 @@ func (s *Server) Run(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				s.sweep(ctx)
-				s.readReplies(ctx)
-				s.readBounces(ctx)
-				s.welcomeAll(ctx)
-				s.rejectUnanswered(ctx)
+				s.background(ctx, "sweep", s.sweep)
+				s.background(ctx, "replies", s.readReplies)
+				s.background(ctx, "bounces", s.readBounces)
+				s.background(ctx, "welcome", s.welcomeAll)
+				s.background(ctx, "unanswered", s.rejectUnanswered)
 			}
 		}
 	}()
@@ -176,10 +177,22 @@ func (s *Server) Run(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				s.Digest(ctx)
+				s.background(ctx, "digest", s.Digest)
 			}
 		}
 	}()
+}
+
+// background runs one piece of the tickers' work. A panic in it is logged with its stack
+// and the work is tried again at the next tick; it never takes the process down, and one
+// piece failing does not skip the others.
+func (s *Server) background(ctx context.Context, name string, fn func(context.Context)) {
+	defer func() {
+		if v := recover(); v != nil {
+			log.Printf("panic in %s: %v\n%s", name, v, debug.Stack())
+		}
+	}()
+	fn(ctx)
 }
 
 func parseTemplates(loc *time.Location) (*template.Template, error) {
@@ -364,7 +377,30 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /r/{service}/{id}/edit", s.action(s.handleEdit))
 	mux.HandleFunc("POST /bulk-reject", s.action(s.handleBulkReject))
 	s.apiRouter = s.apiRoutes(mux)
-	return securityHeaders(mux)
+	return s.recoverPanics(securityHeaders(mux))
+}
+
+// recoverPanics turns a panic in one request into a 500 for that request only and logs
+// the stack: a page gets the translated error page, the API its standard "internal"
+// error. The visitor never sees the panic text. It sits outside securityHeaders, which
+// has set the headers on the response before the handler ran, so the 500 carries them.
+func (s *Server) recoverPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				log.Printf("panic: %s %s: %v\n%s", r.Method, r.URL.Path, v, debug.Stack())
+				if strings.HasPrefix(r.URL.Path, "/api/") {
+					apiError(w, http.StatusInternalServerError, "internal")
+					return
+				}
+				s.renderError(w, r, http.StatusInternalServerError, "internal")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -374,6 +410,9 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Robots-Tag", "noindex, nofollow")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		// script-src/connect-src 'self' exist only for the bolha-bar the edge injects (/__bolha/bar.js
 		// and its services.json, same origin); the pages themselves carry no script.
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")

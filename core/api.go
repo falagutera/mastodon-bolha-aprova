@@ -33,6 +33,7 @@ var apiMessages = map[string]string{
 	"missing_token":    "send an aprova token: Authorization: Bearer aprova_...",
 	"bad_token":        "the token is unknown, expired, or its owner lost the role",
 	"unavailable":      "aprova's database or a service did not answer",
+	"internal":         "something failed inside aprova; it is in the log",
 	"instance":         "the instance did not answer the role check",
 	"not_found":        "no such request, or not in a profile you see",
 	"forbidden":        "your role, or this token's scopes, can't do that here (writes need requests:act)",
