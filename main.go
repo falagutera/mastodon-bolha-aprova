@@ -68,8 +68,7 @@ func main() {
 	defer srv.Close()
 	srv.Run(ctx)
 	log.Printf("aprova %s listening on %s, modules %v", core.Version, cfg.Listen, cfg.Enabled())
-	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: 60 * time.Second}
+	hs := newHTTPServer(cfg.Listen, srv.Handler())
 	go func() {
 		<-ctx.Done()
 		done, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -79,4 +78,13 @@ func main() {
 	if err := hs.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+// newHTTPServer holds the panel's timeouts and header limit. MaxHeaderBytes is looser than
+// the template's 16 KiB because the edge forwards every cookie of the parent domain; it
+// still beats Go's default of 1 MiB.
+func newHTTPServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: 60 * time.Second,
+		MaxHeaderBytes: 64 << 10}
 }

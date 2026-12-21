@@ -62,8 +62,7 @@ func main() {
 		log.Fatal(err)
 	}
 	a := &server{secret: []byte(secret), recipe: rec}
-	hs := &http.Server{Addr: listen, Handler: a.handler(), ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout: 10 * time.Second, WriteTimeout: 120 * time.Second}
+	hs := newHTTPServer(listen, a.handler())
 	go func() {
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, syscall.SIGTERM, os.Interrupt)
@@ -225,4 +224,12 @@ func (a *server) signed(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// newHTTPServer: the agent answers only aprova's signed calls, so small headers and
+// short idle connections are enough.
+func newHTTPServer(listen string, h http.Handler) *http.Server {
+	return &http.Server{Addr: listen, Handler: h, ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 10 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 60 * time.Second,
+		MaxHeaderBytes: 16 << 10}
 }
