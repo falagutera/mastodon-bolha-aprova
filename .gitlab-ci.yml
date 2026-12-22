@@ -12,7 +12,7 @@ stages: [security, test, build]
 
 test:
   stage: test
-  image: golang:1.26-alpine
+  image: golang:1.27-alpine
   services:
     - name: postgres:17-alpine
       alias: postgres
