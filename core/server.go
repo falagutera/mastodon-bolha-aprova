@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
+	"gitlab.gutocarvalho.net/open/base/goweb/probe"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/internal/relnotes"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
 )
@@ -47,7 +48,8 @@ type service struct {
 }
 
 type Server struct {
-	apiRouter *gapi.Router // the API's routes, for the contract test
+	probes    *probe.Probes // /livez, /readyz and the stop
+	apiRouter *gapi.Router  // the API's routes, for the contract test
 	cfg       *Config
 	db        *store
 	tmpl      *template.Template
@@ -111,6 +113,8 @@ func New(ctx context.Context, cfg *Config, opt Options) (*Server, error) {
 	s := &Server{cfg: cfg, db: db, tmpl: tmpl, client: client, services: map[string]*service{}, tokenBox: tokenBox, stateBox: stateBox,
 		checks: newChecker(cfg.Checks), mailer: opt.Mailer, mm: &mattermost{client: client}, now: opt.Now,
 		signIn: newRateLimit(signInBurst, signInEvery, opt.Now), file: opt.ConfigFile}
+	s.probes = probe.New()
+	s.probes.Check("database", db.pool.Ping)
 	if opt.MX != nil {
 		s.checks.lookupMX = opt.MX
 	}
@@ -156,6 +160,9 @@ func New(ctx context.Context, cfg *Config, opt Options) (*Server, error) {
 	sort.Strings(s.order)
 	return s, nil
 }
+
+// Serve answers on hs until ctx ends, then finishes the requests in flight (goweb probe).
+func (s *Server) Serve(ctx context.Context, hs *http.Server) error { return s.probes.Serve(ctx, hs) }
 
 // Close releases the database.
 func (s *Server) Close() { s.db.pool.Close() }
@@ -341,15 +348,8 @@ func (s *Server) action(next authed) http.HandlerFunc {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if err := s.db.pool.Ping(ctx); err != nil {
-			http.Error(w, "database", http.StatusServiceUnavailable)
-			return
-		}
-		fmt.Fprintln(w, "ok")
-	})
+	s.probes.Register(mux)                       // /livez and /readyz
+	mux.Handle("GET /healthz", s.probes.Ready()) // docker's healthcheck and Uptime Kuma, which must notice the database
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, "User-agent: *\nDisallow: /\n")
 	})

@@ -151,6 +151,7 @@ Fill `.env` (the passwords, with `openssl rand -hex 24`), `panel.env` (`APROVA_E
 docker compose up -d
 docker compose logs aprova        # "aprova X listening on :8080, modules [...]"
 curl -s http://127.0.0.1:8080/healthz
+curl -s http://127.0.0.1:8080/readyz     # "not ready" while the database is down
 ```
 
 PostgreSQL applies `schema.sql` on first boot and creates a limited role for the app. Point your HTTPS reverse proxy at `127.0.0.1:8080`, sign in with a moderator account, and make an API token on `/api-docs` if you need one.

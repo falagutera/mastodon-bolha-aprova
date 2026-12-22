@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"flag"
 	"log"
 	"net/http"
@@ -71,13 +70,7 @@ func main() {
 	srv.Run(ctx)
 	log.Printf("aprova %s listening on %s, modules %v", core.Version, cfg.Listen, cfg.Enabled())
 	hs := newHTTPServer(cfg.Listen, srv.Handler())
-	go func() {
-		<-ctx.Done()
-		done, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		hs.Shutdown(done)
-	}()
-	if err := hs.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Serve(ctx, hs); err != nil {
 		log.Fatal(err)
 	}
 }

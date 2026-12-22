@@ -3,6 +3,15 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.31.0 — 2026-12-22
+
+### Added
+- `/livez` and `/readyz`, for Kubernetes: the first says the process answers, the second that it
+  can take requests (its database answers and it is not stopping). `/healthz` still answers 503 when the database is down.
+
+### Fixed
+- Stopping or updating the app no longer cuts the requests it was still answering.
+
 ## 0.30.0 — 2026-12-22
 
 The files follow the template's decision 0004 (one name per app). Nothing in the code changes:
