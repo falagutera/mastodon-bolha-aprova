@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
-	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
+	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
 )
 
-// Config is the YAML file plus secrets from the environment.
+// Config is the YAML file plus secrets from the environment. The keys of
+// config_file.go (trusted_proxies, smtp, imap, team_chat_env, lookups.*_key_env)
+// stand for one APROVA_* variable each and win over it (decision 0007).
 type Config struct {
 	Instance string `yaml:"instance"` // the primary sign-in instance (Mastodon)
 	// SignIn lists more Mastodon instances people may sign in with, each with its own
@@ -33,7 +33,14 @@ type Config struct {
 	Services map[string]*ServiceConfig `yaml:"services"`
 	Profiles map[string]*Profile       `yaml:"profiles"`
 	Checks   ChecksConfig              `yaml:"checks"`
-	Lookups  lookup.Config             `yaml:"lookups"`
+	Lookups  LookupsConfig             `yaml:"lookups"`
+	// Settings that stand for one APROVA_* variable each (config_file.go).
+	TrustedProxies []string    `yaml:"trusted_proxies"`
+	SMTP           *SMTPConfig `yaml:"smtp"`
+	IMAP           *IMAPConfig `yaml:"imap"`
+	// TeamChatEnv names the variable with the team chat link (APROVA_TEAM_CHAT by default):
+	// an invite, so it never goes in a config repo.
+	TeamChatEnv *string `yaml:"team_chat_env"`
 	// AutoRejectOnBounce rejects a request on its own when the question e-mail
 	// bounces (undeliverable). Off by default: a bounce only flags the request.
 	// Never applies to auth: moderator services (no system token to act with).
@@ -72,6 +79,7 @@ type Config struct {
 	signIns        []*SignIn // the primary first, then sign_in in order
 	enabled        []string
 	serviceProfile map[string]string
+	file           fileSettings // what the file's APROVA_* keys set
 }
 
 type ServiceConfig struct {
@@ -220,14 +228,34 @@ func LoadConfig(path string) (*Config, error) {
 	return c, err
 }
 
-// ParseConfig is LoadConfig without the file system, for tests.
+// ParseConfig is LoadConfig without the file system, for tests. Its errors never
+// echo a value from the file or the environment (it could be a secret pasted under
+// the wrong key): quoted values read "a value".
 func ParseConfig(raw []byte, getenv func(string) string) (*Config, error) {
+	c, err := parseConfig(raw, getenv)
+	if err != nil {
+		return c, scrub(err)
+	}
+	return c, nil
+}
+
+func parseConfig(raw []byte, getenv func(string) string) (*Config, error) {
 	c := &Config{}
-	dec := yaml.NewDecoder(strings.NewReader(string(raw)))
-	dec.KnownFields(true)
-	if err := dec.Decode(c); err != nil {
+	if err := confkit.Decode(raw, c); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	f, err := c.fileSettings()
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	if err := f.checkAliases(getenv); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	c.file = f
+	if err := c.checkModuleEnvNames(); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	getenv = f.over(getenv)
 	get := func(k, fallback string) string {
 		if v := getenv(k); v != "" {
 			return v
@@ -235,15 +263,13 @@ func ParseConfig(raw []byte, getenv func(string) string) (*Config, error) {
 		return fallback
 	}
 	c.ClientID, c.ClientSecret, c.EncryptionKey = getenv("APROVA_CLIENT_ID"), getenv("APROVA_CLIENT_SECRET"), getenv("APROVA_ENCRYPTION_KEY")
-	c.DBHost, c.DBPort, c.DBUser = getenv("APROVA_DB_HOST"), get("APROVA_DB_PORT", "5432"), get("APROVA_DB_USER", "aprova")
-	c.DBPassword, c.DBName, c.DBSSLMode = getenv("APROVA_DB_PASSWORD"), get("APROVA_DB_NAME", "aprova"), get("APROVA_DB_SSLMODE", "prefer")
+	c.readDBEnv(getenv)
 	c.SMTPHost, c.SMTPPort, c.SMTPUser, c.SMTPPass = getenv("APROVA_SMTP_HOST"), get("APROVA_SMTP_PORT", "587"), getenv("APROVA_SMTP_USER"), getenv("APROVA_SMTP_PASSWORD")
 	c.SMTPTLS = get("APROVA_SMTP_TLS", "starttls")
 	c.IMAPHost, c.IMAPPort, c.IMAPUser, c.IMAPPass = getenv("APROVA_IMAP_HOST"), get("APROVA_IMAP_PORT", "993"), getenv("APROVA_IMAP_USER"), getenv("APROVA_IMAP_PASSWORD")
 	c.TeamChat = getenv("APROVA_TEAM_CHAT")
-	var err error
 	if c.trustedProxies, err = auth.ParseProxies(getenv("APROVA_TRUSTED_PROXIES")); err != nil {
-		return nil, fmt.Errorf("APROVA_TRUSTED_PROXIES: %w", err)
+		return nil, fmt.Errorf("%s: %w", f.name("APROVA_TRUSTED_PROXIES"), err)
 	}
 	c.Listen = get("APROVA_LISTEN", ":8080")
 	if c.Timezone == "" {
@@ -251,7 +277,7 @@ func ParseConfig(raw []byte, getenv func(string) string) (*Config, error) {
 	}
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
-		return nil, fmt.Errorf("config: timezone %q: %w", c.Timezone, err)
+		return nil, errors.New("config: timezone: not an IANA time zone name, e.g. America/Sao_Paulo")
 	}
 	c.loc = loc
 	if c.routes, err = parseRoutes(c.InternalRoutes); err != nil {
@@ -263,7 +289,23 @@ func ParseConfig(raw []byte, getenv func(string) string) (*Config, error) {
 	if c.Checks.InfoStaleDays == 0 {
 		c.Checks.InfoStaleDays = 7
 	}
-	return c, c.validate(getenv)
+	if err := c.validate(getenv); err != nil {
+		return c, f.inFileWords(err)
+	}
+	return c, nil
+}
+
+// readDBEnv reads the database settings, which only the environment holds: the file's
+// last good copy lives in that database (decision 0007).
+func (c *Config) readDBEnv(getenv func(string) string) {
+	get := func(k, fallback string) string {
+		if v := getenv(k); v != "" {
+			return v
+		}
+		return fallback
+	}
+	c.DBHost, c.DBPort, c.DBUser = getenv("APROVA_DB_HOST"), get("APROVA_DB_PORT", "5432"), get("APROVA_DB_USER", "aprova")
+	c.DBPassword, c.DBName, c.DBSSLMode = getenv("APROVA_DB_PASSWORD"), get("APROVA_DB_NAME", "aprova"), get("APROVA_DB_SSLMODE", "prefer")
 }
 
 // httpsURL accepts a bare https origin. Plain http only on 127.0.0.1, for local
@@ -360,7 +402,7 @@ func (c *Config) validate(getenv func(string) string) error {
 			// instance, and only people signed in there can use it (see the profile check).
 			s.signIn = c.signInByHost(su.Host)
 			if s.signIn == nil {
-				return fmt.Errorf("config: service %s: auth moderator only works on a sign-in instance (%s)", id, strings.Join(c.signInHosts(), ", "))
+				return fmt.Errorf("config: service %s: auth moderator only works on a sign-in instance (instance, or a sign_in url)", id)
 			}
 			if s.DigestTokenEnv != "" {
 				s.digestToken = getenv(s.DigestTokenEnv)
@@ -414,7 +456,7 @@ func (c *Config) validate(getenv func(string) string) error {
 		}
 		for _, s := range p.Services {
 			if _, ok := c.Services[s]; !ok {
-				return fmt.Errorf("config: profile %s: unknown service %s", id, s)
+				return fmt.Errorf("config: profile %s: services lists one that is not under services", id)
 			}
 			if other, dup := c.serviceProfile[s]; dup {
 				return fmt.Errorf("config: service %s is in profiles %s and %s; use one", s, other, id)
@@ -491,7 +533,7 @@ func (c *Config) validate(getenv func(string) string) error {
 			}
 			for _, h := range d.DigestHours {
 				if h < 0 || h > 23 {
-					return fmt.Errorf("config: profile %s: mastodon_dm digest_hours must be 0-23, got %d", id, h)
+					return fmt.Errorf("config: profile %s: mastodon_dm digest_hours must be 0-23", id)
 				}
 			}
 		}
@@ -561,14 +603,14 @@ func (c *Config) validateSignIn(getenv func(string) string) error {
 			return fmt.Errorf("config: sign_in %d: %q is not a host name", i+1, si.host)
 		}
 		if c.signInByHost(si.host) != nil {
-			return fmt.Errorf("config: sign_in %s: listed twice, or it is the primary instance", si.host)
+			return fmt.Errorf("config: sign_in %d: listed twice, or it is the primary instance", i+1)
 		}
 		if si.ClientIDEnv == "" || si.ClientSecretEnv == "" {
-			return fmt.Errorf("config: sign_in %s needs client_id_env and client_secret_env", si.host)
+			return fmt.Errorf("config: sign_in %d needs client_id_env and client_secret_env", i+1)
 		}
 		si.clientID, si.clientSecret = getenv(si.ClientIDEnv), getenv(si.ClientSecretEnv)
 		if si.clientID == "" || si.clientSecret == "" {
-			return fmt.Errorf("config: sign_in %s: %s and %s must be set", si.host, si.ClientIDEnv, si.ClientSecretEnv)
+			return fmt.Errorf("config: sign_in %d: %s and %s must be set", i+1, si.ClientIDEnv, si.ClientSecretEnv)
 		}
 		if si.Name == "" {
 			si.Name = si.host
@@ -631,7 +673,7 @@ func (c *Config) parseRole(r string) (string, error) {
 	case name == "":
 		return "", fmt.Errorf("role %q has no name", r)
 	case strings.Contains(name, ":"):
-		return "", fmt.Errorf("role %q: unknown instance; qualify a role with the host of the instance or a sign_in entry (%s)", r, strings.Join(c.signInHosts(), ", "))
+		return "", fmt.Errorf("role %q: unknown instance; qualify a role with the host of the instance or a sign_in entry", r)
 	case best == nil:
 		return name, nil
 	}

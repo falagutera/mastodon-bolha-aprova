@@ -109,7 +109,7 @@ func (s *Server) handleRules(w http.ResponseWriter, r *http.Request, sess sessio
 			}
 		}
 	}
-	v.ConfigSource = s.cfg.ConfigSource
+	v.ConfigSource = s.liveCfg().configSource
 	if v.ConfigSource == "" { // ParseConfig without a file (tests, embedding)
 		v.ConfigSource = "APROVA_CONFIG"
 	}

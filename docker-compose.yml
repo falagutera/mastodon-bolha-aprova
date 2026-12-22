@@ -2,7 +2,7 @@
 #
 #   1. Register the OAuth app on your instance and fill .env   (see README > Install)
 #        cp .env.example .env
-#   2. cp config.example.yaml aprova.yaml   and edit it
+#   2. cp aprova.example.yaml aprova.yaml   keep what you run, delete the rest
 #   3. docker compose up -d
 #
 # Postgres applies schema.sql on first boot only (an empty data dir). After an
@@ -18,6 +18,8 @@ services:
     restart: unless-stopped
     env_file: .env
     volumes:
+      # aprova reads it again every 30 s; an editor that saves by renaming the file isn't seen
+      # through this single-file mount: restart, or mount a directory and point APROVA_CONFIG into it.
       - ./aprova.yaml:/config/aprova.yaml:ro
     read_only: true
     tmpfs: ["/tmp:size=64m"]

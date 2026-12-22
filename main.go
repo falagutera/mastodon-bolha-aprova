@@ -55,13 +55,15 @@ func main() {
 	if *path == "" {
 		log.Fatal("set APROVA_CONFIG or -config")
 	}
-	cfg, err := core.LoadConfig(*path)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	// The database first: it keeps the last good copy of aprova.yaml (decision 0007).
+	file, err := core.OpenConfigFile(ctx, *path)
 	if err != nil {
 		log.Fatal(err)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-	srv, err := core.New(ctx, cfg, core.Options{})
+	cfg := file.Config()
+	srv, err := core.New(ctx, cfg, core.Options{ConfigFile: file})
 	if err != nil {
 		log.Fatal(err)
 	}

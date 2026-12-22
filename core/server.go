@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
@@ -63,6 +64,8 @@ type Server struct {
 	mm        *mattermost
 	now       func() time.Time // for tests; nil means time.Now
 	signIn    *rateLimit       // /login and /auth/callback, per client IP
+	file      *ConfigFile      // aprova.yaml while running; nil in tests built from ParseConfig
+	live      atomic.Pointer[liveSettings]
 }
 
 // Options lets tests swap what reaches the outside.
@@ -78,6 +81,9 @@ type Options struct {
 	Now func() time.Time
 	// HIBPURL and XONURL replace the breach providers' base URLs, for tests.
 	HIBPURL, XONURL string
+	// ConfigFile is the file cfg came from (OpenConfigFile): New uses its database, and Run
+	// reads the file again.
+	ConfigFile *ConfigFile
 }
 
 // New builds the server: it opens the database and every enabled service.
@@ -92,8 +98,10 @@ func New(ctx context.Context, cfg *Config, opt Options) (*Server, error) {
 		return nil, err
 	}
 	stateBox, _ := newBox(cfg.EncryptionKey, "login-state")
-	db, err := openStore(ctx, cfg)
-	if err != nil {
+	var db *store
+	if opt.ConfigFile != nil && opt.ConfigFile.db != nil {
+		db = opt.ConfigFile.db
+	} else if db, err = openStore(ctx, cfg); err != nil {
 		return nil, err
 	}
 	tmpl, err := parseTemplates(cfg.loc)
@@ -102,18 +110,19 @@ func New(ctx context.Context, cfg *Config, opt Options) (*Server, error) {
 	}
 	s := &Server{cfg: cfg, db: db, tmpl: tmpl, client: client, services: map[string]*service{}, tokenBox: tokenBox, stateBox: stateBox,
 		checks: newChecker(cfg.Checks), mailer: opt.Mailer, mm: &mattermost{client: client}, now: opt.Now,
-		signIn: newRateLimit(signInBurst, signInEvery, opt.Now)}
+		signIn: newRateLimit(signInBurst, signInEvery, opt.Now), file: opt.ConfigFile}
 	if opt.MX != nil {
 		s.checks.lookupMX = opt.MX
 	}
-	s.lookups = lookup.New(cfg.Lookups, client, "aprova/"+Version+" (+https://gitlab.gutocarvalho.net/open/bolha/aprova)")
+	s.lookups = lookup.New(cfg.Lookups.Config, client, "aprova/"+Version+" (+https://gitlab.gutocarvalho.net/open/bolha/aprova)")
 	if opt.HIBPURL != "" {
 		s.lookups.HIBPURL = opt.HIBPURL
 	}
 	if opt.XONURL != "" {
 		s.lookups.XONURL = opt.XONURL
 	}
-	keyEnv := map[string]string{lookup.HIBP: "APROVA_HIBP_KEY", lookup.AbuseIPDB: "APROVA_ABUSEIPDB_KEY", lookup.CleanTalk: "APROVA_CLEANTALK_KEY"}
+	keyEnv := map[string]string{lookup.HIBP: cfg.file.envName("APROVA_HIBP_KEY"), lookup.AbuseIPDB: cfg.file.envName("APROVA_ABUSEIPDB_KEY"),
+		lookup.CleanTalk: cfg.file.envName("APROVA_CLEANTALK_KEY")}
 	for _, p := range s.lookups.Off() {
 		log.Printf("lookups: %s is listed but %s is empty; asking the others only", p, keyEnv[p])
 	}
@@ -151,8 +160,11 @@ func New(ctx context.Context, cfg *Config, opt Options) (*Server, error) {
 // Close releases the database.
 func (s *Server) Close() { s.db.pool.Close() }
 
-// Run starts the background work: session sweep and digests.
+// Run starts the background work: session sweep and digests, and reading aprova.yaml again.
 func (s *Server) Run(ctx context.Context) {
+	if s.file != nil {
+		go s.watchConfig(ctx)
+	}
 	go func() {
 		t := time.NewTicker(time.Minute)
 		defer t.Stop()
@@ -463,7 +475,7 @@ type viewData struct {
 var flashes = []string{"prefs", "approved", "rejected", "reviewed", "escalated", "deescalated", "answered", "commented", "asked", "gone", "already", "bulk", "mail_failed", "no_mail", "edited", "ask_failed"}
 
 func (s *Server) view(r *http.Request, sess session, nav string) viewData {
-	lang := language(r, s.cfg.Lang)
+	lang := language(r, s.liveCfg().lang)
 	v := viewData{T: strs(lang), Lang: lang, Version: Version, Domain: hostOf(s.cfg.BaseURL), Acct: sess.Acct, Role: sess.Role,
 		CSRF: sess.CSRF, Nav: nav, Modules: s.cfg.Enabled(), TeamChat: s.cfg.TeamChat, Mail: s.mailer != nil, Filters: filters}
 	for i, si := range s.cfg.signIns {

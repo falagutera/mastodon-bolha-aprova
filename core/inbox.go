@@ -499,7 +499,7 @@ func (s *Server) takeReply(ctx context.Context, m Inbound) error {
 	}
 	body := m.Body
 	if body == "" {
-		body = "(" + strs(s.cfg.Lang)["empty_reply"] + ")"
+		body = "(" + strs(s.liveCfg().lang)["empty_reply"] + ")"
 	}
 	return s.db.withRequest(ctx, svc.id, requestID, username, func(tx pgx.Tx, st reqState) error {
 		tag, err := tx.Exec(ctx, `INSERT INTO inbound (message_id) VALUES ($1) ON CONFLICT DO NOTHING`, m.MessageID)
@@ -572,7 +572,7 @@ func (s *Server) takeBounce(ctx context.Context, m Inbound) error {
 		return nil
 	}
 	recip := m.BounceRecipient
-	note := strs(s.cfg.Lang)["bounce_note"]
+	note := strs(s.liveCfg().lang)["bounce_note"]
 	if recip != "" {
 		note = recip + " — " + note
 	}

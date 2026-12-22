@@ -66,7 +66,7 @@ func (s *Server) rejectOneUnanswered(ctx context.Context, svc *service, sys sess
 		if st.Decision != "" || st.AwaitingSince == nil || time.Since(*st.AwaitingSince) < time.Duration(hours)*time.Hour {
 			return nil
 		}
-		note := fmt.Sprintf(strs(s.cfg.Lang)["unanswered_note"], hours)
+		note := fmt.Sprintf(strs(s.liveCfg().lang)["unanswered_note"], hours)
 		o, err := s.reject(ctx, tx, sys, svc, st, q, note, "reject_unanswered", func(action, detail, result string) auditEntry {
 			return auditEntry{Profile: svc.profile.id, Service: svc.id, RequestID: id, Username: username,
 				Action: action, Detail: detail, Result: result}

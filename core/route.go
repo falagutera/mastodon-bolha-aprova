@@ -26,7 +26,7 @@ func parseRoutes(m map[string]string) (map[string]*url.URL, error) {
 		}
 		u, err := url.Parse(target)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {
-			return nil, fmt.Errorf("config: internal_routes: %s: %q must be http(s)://host[:port]", host, target)
+			return nil, fmt.Errorf("config: internal_routes: %q: the target must be http(s)://host[:port]", host)
 		}
 		out[h] = u
 	}

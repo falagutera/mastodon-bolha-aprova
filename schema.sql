@@ -166,3 +166,13 @@ BEGIN
   END IF;
 END
 $$;
+
+-- 0.28.0: the last good aprova.yaml (goweb confkit's table), so a restart with a broken file
+-- starts on the last one aprova accepted. One row; it holds the file, never a secret (they
+-- stay in the environment). Without this table aprova still runs, without the copy.
+CREATE TABLE IF NOT EXISTS confkit_last_good (
+  id       integer PRIMARY KEY CHECK (id = 1),
+  body     text NOT NULL,
+  saved_at timestamptz NOT NULL
+);
+GRANT SELECT, INSERT, UPDATE ON confkit_last_good TO aprova;

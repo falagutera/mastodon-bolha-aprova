@@ -753,7 +753,7 @@ func (s *Server) after(ctx context.Context, sess session, svc *service, q module
 			RequestID: q.ID, Username: q.Username, Action: out.mailKind + "_mail", Result: result, Via: sess.via()})
 	}
 	if out.notify != "" {
-		t := strs(s.cfg.Lang)
+		t := strs(s.liveCfg().lang)
 		link := s.cfg.BaseURL + "/r/" + url.PathEscape(svc.id) + "/" + url.PathEscape(q.ID)
 		msg := fmt.Sprintf(t["mm_"+out.notify], "@"+sess.Acct, svc.cfg.Name, q.Username, link)
 		if err := s.mm.post(ctx, svc.profile.mattermost, msg); err != nil {

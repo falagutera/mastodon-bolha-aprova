@@ -63,7 +63,7 @@ aprova runs on any host with Docker. [`docker-compose.yml`](docker-compose.yml) 
 ```sh
 git clone https://gitlab.gutocarvalho.net/open/bolha/aprova.git && cd aprova
 cp .env.example .env                 # secrets: the OAuth app, a key, the database passwords
-cp config.example.yaml aprova.yaml   # your instance, roles and the apps you approve
+cp aprova.example.yaml aprova.yaml   # every setting; keep your instance, roles and apps, delete the rest
 ```
 
 ### 2. The Mastodon instance
@@ -80,7 +80,7 @@ instance decides what they can do in aprova:
 - A role that approves (`auth: moderator`, the default) needs the **Manage Users** permission
   (*Administration → Roles → edit*). Without it, sign-in works but the queue answers 403, because
   the moderator's own token approves and rejects, and the instance's moderation log names them.
-- A profile's `approve`, `bulk_reject` and `escalate_to` in [`config.example.yaml`](config.example.yaml)
+- A profile's `approve`, `bulk_reject` and `escalate_to` in [`aprova.example.yaml`](aprova.example.yaml)
   take role names, spelled exactly as the instance spells them.
 - `recipient_role_ids` takes role ids: the number in the address when you edit the role,
   `/admin/roles/<id>/edit`.
@@ -168,9 +168,11 @@ The compose uses `registry.gutocarvalho.net/images/aprova:latest` unless `APROVA
 
 ### Settings
 
-- [`config.example.yaml`](config.example.yaml): the instance, the services, the profiles (roles, quorum, checks) and the e-mail texts, each one commented. It is the file `APROVA_CONFIG` names.
-- [`.env.example`](.env.example): the secrets only, each one named by the config, plus a few settings of the process.
-- **Behind a proxy, set `APROVA_TRUSTED_PROXIES`** (e.g. `10.42.0.0/16`): the addresses of the proxies in front of aprova, whose `X-Forwarded-For` names the client. `/login` and `/auth/callback` are rate-limited per client IP (a burst of 20 requests, then one every 15 seconds; 429 past that), so the sign-in can't be used to flood the instance's `/oauth/token`. Without the setting the header is ignored and every client behind the proxy shares one limit.
+- [`aprova.example.yaml`](aprova.example.yaml): every setting, each key set and commented: the instance, the services, the profiles (roles, quorum, checks), the e-mail texts, the mail servers (`smtp`, `imap`), the proxies and the lookups. It is the file `APROVA_CONFIG` names. Unknown keys are refused, and an error names the key, never the value.
+- [`.env.example`](.env.example): the secrets, each one named by the config, plus where aprova runs and its database (`APROVA_LISTEN`, `APROVA_DB_*`), which only the environment holds.
+- **The file wins over the environment.** Since 0.28.0 `trusted_proxies`, `smtp.*` and `imap.*` stand for `APROVA_TRUSTED_PROXIES`, `APROVA_SMTP_*` and `APROVA_IMAP_*`: a key the file sets wins, and the variable still counts when the file leaves the key out (until 1.0; the start log lists those). Secrets never go in the file: `smtp.password_env`, `imap.password_env`, `team_chat_env` and `lookups.*_key_env` may only name another variable for one (outside `APROVA_*`).
+- **Changes without a restart.** aprova reads the file again every 30 seconds. `lang` and `config_source` change at once; for anything else the log says `restart to apply <keys>`. A file that doesn't load is refused with the reason in the log, and aprova keeps the last good one, also across a restart (a copy in the `confkit_last_good` table). On Kubernetes, mount the ConfigMap as a directory (not `subPath`), so the kubelet's updates reach the pod.
+- **Behind a proxy, set `trusted_proxies`** (or `APROVA_TRUSTED_PROXIES`, e.g. `10.42.0.0/16`): the addresses of the proxies in front of aprova, whose `X-Forwarded-For` names the client. `/login` and `/auth/callback` are rate-limited per client IP (a burst of 20 requests, then one every 15 seconds; 429 past that), so the sign-in can't be used to flood the instance's `/oauth/token`. Without the setting the header is ignored and every client behind the proxy shares one limit.
 - More apps to approve: [Modules](#modules) and [The agent](#the-agent).
 
 ### Other ways to run
@@ -183,7 +185,7 @@ The compose uses `registry.gutocarvalho.net/images/aprova:latest` unless `APROVA
 go build -o aprova .    # add -tags no_<name> to leave a module out of the binary
 ```
 
-Create the database and apply `schema.sql` as its owner — the app user can't change the schema and can only add to the comments and the log. Then run `./aprova` with the variables of `.env.example` set and `APROVA_CONFIG` pointing at your filled config.
+Create the database and apply `schema.sql` as its owner — the app user can't change the schema and can only add to the comments and the log. Then run `./aprova` with the variables of `.env.example` set and `APROVA_CONFIG` pointing at your filled `aprova.yaml`.
 
 ## API
 
@@ -285,7 +287,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 - **Domain:** with `lookups.domains: [iptools]` (and `lookups.ip_info` pointing at [iptools](https://gitlab.gutocarvalho.net/open/gcn/tools/iptools) 1.1.0 or later), the request page shows the e-mail's domain: when it was registered and how old it is, the registrar, the statuses and the abuse contact (iptools asks the registry's own RDAP server, or whois where there is none), where it is hosted, and whether a site answers on it (a site with its title, a parking or for-sale page, a redirect, or nothing). "Not registered" appears only when the registry says so; an unclear answer shows as unknown. Only the domain leaves aprova; the site check speaks to no internal address (checked when it connects) and the domain's owner sees aprova's address in their log, so say so in the privacy policy. Big e-mail providers (gmail.com, outlook.com, uol.com.br...) are not looked up. It is context, not a check: a new domain says little by itself.
 - Lookups run only when someone opens a pending request (never on the queue, digests or actions), in parallel and within 3 seconds; an answer that doesn't come in time shows as unavailable. Results stay in memory for a day and are never written to the database.
 - **Discussion:** internal comments on each request. The applicant never sees them.
-- **Ask the applicant:** an e-mail with the moderator's question; the request waits, and the answer starts a new round of reviews. With `APROVA_IMAP_*` set, aprova reads the reply-to mailbox every minute and attaches the answer itself: it matches the question's Message-ID, accepts only the applicant's own address (kept as a hash), and drops the quoted text. Moderators can still paste an answer by hand.
+- **Ask the applicant:** an e-mail with the moderator's question; the request waits, and the answer starts a new round of reviews. With `imap` (or `APROVA_IMAP_*`) set, aprova reads the reply-to mailbox every minute and attaches the answer itself: it matches the question's Message-ID, accepts only the applicant's own address (kept as a hash), and drops the quoted text. Moderators can still paste an answer by hand.
 - **Welcome e-mail:** with `mail.welcome: true` on a profile, every new request gets an e-mail right away (built-in text in Portuguese and English, or `welcome_subject`/`welcome_body` from the config) asking who the person is, what they do and what they will post. It is the first item of the request's discussion and is tracked like a question: the reply is attached, and a bounce flags the request "e-mail not delivered" at once. It is not a vote and does not put the request in waiting. Only requests under 72 hours old that nobody has reviewed or e-mailed yet are greeted, so turning it on doesn't mail a backlog; the team's comments don't count, since the applicant never sees them. Services that can be listed without a moderator (`auth: token`, or `digest_token_env`) are greeted within a minute; `auth: moderator` ones when a moderator opens the queue.
 - **Answer deadline:** with `review.reject_unanswered_hours` on a profile (0, off, by default), a request whose question has had no answer for that many hours is rejected on its own, and the applicant gets the standard rejection e-mail; the reason ("no answer within N hours") stays with the team. It covers every service aprova can act on alone: `auth: token` ones, and `auth: moderator` ones that have an `act_token_env` (a service-account token with `admin:read:accounts` and `admin:write:accounts`, used only for aprova's own decisions). Checked every minute.
 - **How it works page:** the panel's top menu explains, per profile and from the running config, what approves or rejects on its own (quorums, blocks, escalation, rounds, bounces).
@@ -303,10 +305,10 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 Asking the applicant, reading answers and spotting bounces use two mailboxes, both read over IMAPS once a minute:
 
-- **Sender** — `APROVA_SMTP_USER` (e.g. `aprova@bolha.us`). Questions go out from here (`profiles.*.mail.from`), so it is also the envelope sender: **delivery-status notifications (bounces) return to it.** aprova reads it with the SMTP credentials — on a mail server where one account shares its password across SMTP and IMAP (poste.io, Dovecot, and most others), no extra secret is needed. A failed bounce is matched to its request by the question's Message-ID (carried in the returned message), then the request is flagged and, with `auto_reject_on_bounce`, rejected.
-- **Reply-to** — `APROVA_IMAP_USER` (e.g. `cadastro@bolha.us`), set in `profiles.*.mail.reply_to`. Applicants reply here; aprova attaches the answer.
+- **Sender** — `smtp.user` / `APROVA_SMTP_USER` (e.g. `aprova@bolha.us`). Questions go out from here (`profiles.*.mail.from`), so it is also the envelope sender: **delivery-status notifications (bounces) return to it.** aprova reads it with the SMTP credentials — on a mail server where one account shares its password across SMTP and IMAP (poste.io, Dovecot, and most others), no extra secret is needed. A failed bounce is matched to its request by the question's Message-ID (carried in the returned message), then the request is flagged and, with `auto_reject_on_bounce`, rejected.
+- **Reply-to** — `imap.user` / `APROVA_IMAP_USER` (e.g. `cadastro@bolha.us`), set in `profiles.*.mail.reply_to`. Applicants reply here; aprova attaches the answer.
 
-Keep the two addresses **different**: the readers both mark messages seen, so a bounce landing in the reply mailbox would be marked seen before it could be read as a bounce. Bounce reading turns on only when `APROVA_IMAP_HOST` and `APROVA_SMTP_USER` are set and the two users differ. `auto_reject_on_bounce` (top-level, default `false`) never applies to `auth: moderator` services — a system reject has no moderator token to act with, so those are only flagged.
+Keep the two addresses **different**: the readers both mark messages seen, so a bounce landing in the reply mailbox would be marked seen before it could be read as a bounce. Bounce reading turns on only when `imap.host` and `smtp.user` are set and the two users differ. `auto_reject_on_bounce` (top-level, default `false`) never applies to `auth: moderator` services — a system reject has no moderator token to act with, so those are only flagged.
 
 The "How it works" page lists, per profile, the e-mails the applicant gets (welcome, approval, rejection) as the running config has them, with the keys that change each one and where the file lives (`config_source`, a label or an https link; default the config path).
 

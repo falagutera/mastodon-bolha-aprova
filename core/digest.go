@@ -32,7 +32,7 @@ func (s *Server) Digest(ctx context.Context) {
 }
 
 func (s *Server) digestProfile(ctx context.Context, p *Profile) error {
-	t := strs(s.cfg.Lang)
+	t := strs(s.liveCfg().lang)
 	var parts, ids []string
 	total := 0
 	for _, sid := range p.Services {

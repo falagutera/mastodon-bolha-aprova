@@ -18,20 +18,35 @@ func exampleEnv() map[string]string {
 	}
 }
 
+// fullExampleEnv is every variable aprova.example.yaml names, with fake values.
+func fullExampleEnv() map[string]string {
+	env := exampleEnv()
+	for k, v := range map[string]string{
+		"APROVA_SISTER_CLIENT_ID": "sid", "APROVA_SISTER_CLIENT_SECRET": "ssecret", "APROVA_MAIN_ACT_TOKEN": "act",
+		"APROVA_LEMMY_TOKEN": "l", "APROVA_FORGEJO_TOKEN": "f", "APROVA_PEERTUBE_TOKEN": "u:p", "APROVA_WRITEFREELY_TOKEN": "w",
+		"APROVA_PHOTOS_AGENT_SECRET": strings.Repeat("a", 32), "APROVA_COMMUNITY_MATTERMOST": "https://chat.example/hooks/x",
+		"APROVA_BOT_TOKEN": "b", "APROVA_SMTP_PASSWORD": "sp", "APROVA_IMAP_PASSWORD": "ip", "APROVA_TEAM_CHAT": "https://chat.example/invite",
+		"APROVA_HIBP_KEY": "h", "APROVA_ABUSEIPDB_KEY": "ab", "APROVA_CLEANTALK_KEY": "ct",
+	} {
+		env[k] = v
+	}
+	return env
+}
+
 func TestExampleConfigLoads(t *testing.T) {
-	raw, err := os.ReadFile("../config.example.yaml")
+	raw, err := os.ReadFile("../aprova.example.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := exampleEnv()
+	env := fullExampleEnv()
 	if _, err := ParseConfig(raw, func(k string) string { return env[k] }); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // A small valid config, mutated below so each change makes ParseConfig refuse it.
-// It is the test's own fixture, independent of config.example.yaml (which the
-// example ships with a minimal default and the rest commented out).
+// It is the test's own fixture, independent of aprova.example.yaml (which sets
+// every key).
 const refuseBase = `instance: https://example.social
 base_url: https://aprova.example.social
 lang: en

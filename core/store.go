@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -590,4 +591,37 @@ func (s *store) auditLog(ctx context.Context, profiles []string, limit, offset i
 		var e auditEntry
 		return e, r.Scan(&e.At, &e.ActorAcct, &e.Profile, &e.Service, &e.RequestID, &e.Username, &e.Action, &e.Detail, &e.Result, &e.Via)
 	})
+}
+
+// ---- the last good copy of aprova.yaml
+
+// pgLastGood keeps the last accepted aprova.yaml in confkit_last_good (schema.sql), goweb
+// confkit's table, through aprova's pool. A missing table (schema.sql not applied yet) reads as
+// no copy, and saving then fails: the file still takes effect, and the log says so.
+type pgLastGood struct{ s *store }
+
+func (l pgLastGood) LoadLastGood() ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var body string
+	err := l.s.pool.QueryRow(ctx, `SELECT body FROM confkit_last_good WHERE id = 1`).Scan(&body)
+	var pe *pgconn.PgError
+	if errors.Is(err, pgx.ErrNoRows) || errors.As(err, &pe) && pe.Code == "42P01" {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []byte(body), nil
+}
+
+func (l pgLastGood) SaveLastGood(body []byte) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := l.s.pool.Exec(ctx, `INSERT INTO confkit_last_good (id, body, saved_at) VALUES (1, $1, now())
+		ON CONFLICT (id) DO UPDATE SET body = excluded.body, saved_at = excluded.saved_at`, string(body))
+	if err != nil {
+		return fmt.Errorf("confkit_last_good: %w", err)
+	}
+	return nil
 }
