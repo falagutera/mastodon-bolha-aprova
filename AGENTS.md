@@ -163,7 +163,12 @@ A change that weakens one of these is a bug, even if no test catches it yet.
     A broken file is refused and the last good one stays, across restarts (`confkit_last_good`). Guarded by
     `TestFileOnly` (production's shape: its file and env build the config, a key left out takes its default),
     `TestFormerEnvRefused`, `TestEnvAliasRefused`, `TestFileErrorsNeverEchoValues`, `TestReload`, `TestLastGoodInDatabase`, and
-    `TestExampleHasEveryKey` (a new key goes in `aprova.example.yaml`, and in `fileKeys` if it stands for a variable).
+    `TestExampleHasEveryKey` (a new key goes in `config.example.yaml`, and in `fileKeys` if it stands for a variable).
+14. **Names follow the template's decision 0004.** In the repository: `config.example.yaml` (copied to
+    `config/aprova.yaml`), `panel.env.example` (the panel's secrets; aprova has no worker and no providers file, its
+    sign-in instances are `sign_in:` in `aprova.yaml`), `.env.example` (the bundled compose's own variables), a compose
+    that mounts `./config:/config:ro` with `APROVA_CONFIG=/config/aprova.yaml`, the container `aprova`. On a Docker
+    host: `/etc/aprova/config/` at `/config`, `/etc/aprova/panel.env`. Don't add another env file or a single-file mount.
 
 ## Adding a module (the usual change)
 

@@ -2,7 +2,7 @@
 # APROVA_CONFIG names this file. Copy it, keep the apps you run and delete the rest: a service
 # block, its module in `modules:` and its id in a profile go together.
 #
-# Secrets never go here. They stay in the environment (see .env.example), and this file only
+# Secrets never go here. They stay in the environment (see panel.env.example), and this file only
 # names the variables that hold them (the keys ending in _env). The environment also holds where
 # aprova runs and its database: APROVA_LISTEN, APROVA_CONFIG, APROVA_DB_* (host, port, user,
 # password, name, sslmode), APROVA_CLIENT_ID, APROVA_CLIENT_SECRET and APROVA_ENCRYPTION_KEY.

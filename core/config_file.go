@@ -80,7 +80,7 @@ type fileKey struct {
 }
 
 // fileKeys: every key that stands for a variable (a setting's former one, or a secret's
-// default), in the file's order (aprova.example.yaml sets
+// default), in the file's order (config.example.yaml sets
 // them all, TestExampleHasEveryKey).
 var fileKeys = []fileKey{
 	{key: "trusted_proxies", env: "APROVA_TRUSTED_PROXIES"},

@@ -353,10 +353,10 @@ func TestFileErrorsNeverEchoValues(t *testing.T) {
 	}
 }
 
-// TestExampleHasEveryKey: aprova.example.yaml sets every key the config knows, so it is the
+// TestExampleHasEveryKey: config.example.yaml sets every key the config knows, so it is the
 // full reference (and TestExampleConfigLoads proves it loads).
 func TestExampleHasEveryKey(t *testing.T) {
-	raw, err := os.ReadFile("../aprova.example.yaml")
+	raw, err := os.ReadFile("../config.example.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestExampleHasEveryKey(t *testing.T) {
 	}
 	sort.Strings(missing)
 	if len(missing) > 0 {
-		t.Errorf("aprova.example.yaml lacks %v", missing)
+		t.Errorf("config.example.yaml lacks %v", missing)
 	}
 	for _, k := range fileKeys {
 		if !want[k.key] {

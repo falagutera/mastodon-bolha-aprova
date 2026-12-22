@@ -62,8 +62,9 @@ aprova runs on any host with Docker. [`docker-compose.yml`](docker-compose.yml) 
 
 ```sh
 git clone https://gitlab.gutocarvalho.net/open/bolha/aprova.git && cd aprova
-cp .env.example .env                 # secrets: the OAuth app, a key, the database passwords
-cp aprova.example.yaml aprova.yaml   # every setting; keep your instance, roles and apps, delete the rest
+cp .env.example .env                 # compose's: the database passwords (and the image)
+cp panel.env.example panel.env       # aprova's secrets: the OAuth app, a key, the apps' tokens
+mkdir -p config && cp config.example.yaml config/aprova.yaml   # every setting; keep your instance, roles and apps, delete the rest
 ```
 
 ### 2. The Mastodon instance
@@ -80,7 +81,7 @@ instance decides what they can do in aprova:
 - A role that approves (`auth: moderator`, the default) needs the **Manage Users** permission
   (*Administration → Roles → edit*). Without it, sign-in works but the queue answers 403, because
   the moderator's own token approves and rejects, and the instance's moderation log names them.
-- A profile's `approve`, `bulk_reject` and `escalate_to` in [`aprova.example.yaml`](aprova.example.yaml)
+- A profile's `approve`, `bulk_reject` and `escalate_to` in [`config.example.yaml`](config.example.yaml)
   take role names, spelled exactly as the instance spells them.
 - `recipient_role_ids` takes role ids: the number in the address when you edit the role,
   `/admin/roles/<id>/edit`.
@@ -105,7 +106,7 @@ token):
    state, not by the address. Scope `profile` is enough unless an `auth: moderator` service is on that
    instance (then also `admin:read:accounts admin:write:accounts`).
 2. List it under `sign_in:` in the config, with `client_id_env` and `client_secret_env` naming two
-   new variables in `.env`.
+   new variables in `panel.env`.
 3. In a profile, name its roles with the host in front: `sister.example:Admin`,
    `sister.example:Moderator`. Bare names are roles on the primary instance only, so a role called
    `Admin` there never opens a profile that names the primary's `Admin`, and someone signed in there
@@ -132,7 +133,7 @@ tokens add what has to work with nobody signed in:
 | `mastodon_dm.token_env` (e.g. `APROVA_BOT_TOKEN`) | `write:statuses` | the bot account (no role needed) | DMs to the team: the digest and escalations |
 | `token_env` of another instance (e.g. `APROVA_SISTER_TOKEN`) | `admin:read:accounts admin:write:accounts` | service account with Manage Users **on that instance** | an instance the team has no accounts on (`auth: token`) |
 
-The variable names are yours: the config names them, and `.env` holds the values.
+The variable names are yours: the config names them, and `panel.env` holds the values.
 
 **e. Test a token** before going on:
 
@@ -144,7 +145,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
 
 ### 3. Start
 
-Fill `.env` (`APROVA_ENCRYPTION_KEY` with `openssl rand -hex 32`, the passwords with `openssl rand -hex 24`) and `aprova.yaml`, then:
+Fill `.env` (the passwords, with `openssl rand -hex 24`), `panel.env` (`APROVA_ENCRYPTION_KEY` with `openssl rand -hex 32`) and `config/aprova.yaml`, then:
 
 ```sh
 docker compose up -d
@@ -168,8 +169,9 @@ The compose uses `registry.gutocarvalho.net/images/aprova:latest` unless `APROVA
 
 ### Settings
 
-- [`aprova.example.yaml`](aprova.example.yaml): every setting, each key set and commented: the instance, the services, the profiles (roles, quorum, checks), the e-mail texts, the mail servers (`smtp`, `imap`), the proxies and the lookups. It is the file `APROVA_CONFIG` names. Unknown keys are refused, and an error names the key, never the value.
-- [`.env.example`](.env.example): the secrets, each one named by the config, plus where aprova runs and its database (`APROVA_LISTEN`, `APROVA_CONFIG`, `APROVA_DB_*`), which only the environment holds.
+- [`config.example.yaml`](config.example.yaml) (copied to `config/aprova.yaml`, the folder mounted read-only at `/config`): every setting, each key set and commented: the instance, the services, the profiles (roles, quorum, checks), the e-mail texts, the mail servers (`smtp`, `imap`), the proxies and the lookups. It is the file `APROVA_CONFIG` names. Unknown keys are refused, and an error names the key, never the value.
+- [`panel.env.example`](panel.env.example): the secrets, each one named by the config, plus where aprova runs and its database (`APROVA_LISTEN`, `APROVA_CONFIG`, `APROVA_DB_*`), which only the environment holds. [`.env.example`](.env.example) holds only what the bundled compose needs (the database passwords, the image).
+- **Names** follow the template's decision 0004: on a Docker host, `/etc/aprova/config/aprova.yaml` mounted as a folder at `/config` (`APROVA_CONFIG=/config/aprova.yaml`), the secrets in `/etc/aprova/panel.env`, the container `aprova`.
 - **Settings only in the file, secrets only in the environment.** Since 0.29.0 `trusted_proxies`, `smtp.*` and `imap.*` are read only from `aprova.yaml`. A former setting variable (`APROVA_TRUSTED_PROXIES`, `APROVA_SMTP_HOST`/`PORT`/`TLS`/`USER`, `APROVA_IMAP_HOST`/`PORT`/`USER`) still set in the environment stops the start with an error naming the variable and its key (never the value): move it to the file and remove it. Secrets never go in the file: `smtp.password_env`, `imap.password_env`, `team_chat_env` and `lookups.*_key_env` may only name another variable for one (outside `APROVA_*`).
 - **Changes without a restart.** aprova reads the file again every 30 seconds. `lang` and `config_source` change at once; for anything else the log says `restart to apply <keys>`. A file that doesn't load is refused with the reason in the log, and aprova keeps the last good one, also across a restart (a copy in the `confkit_last_good` table). On Kubernetes, mount the ConfigMap as a directory (not `subPath`), so the kubelet's updates reach the pod.
 - **Behind a proxy, set `trusted_proxies`** (e.g. `[10.42.0.0/16]`): the addresses of the proxies in front of aprova, whose `X-Forwarded-For` names the client. `/login` and `/auth/callback` are rate-limited per client IP (a burst of 20 requests, then one every 15 seconds; 429 past that), so the sign-in can't be used to flood the instance's `/oauth/token`. Without the setting the header is ignored and every client behind the proxy shares one limit.
@@ -185,7 +187,7 @@ The compose uses `registry.gutocarvalho.net/images/aprova:latest` unless `APROVA
 go build -o aprova .    # add -tags no_<name> to leave a module out of the binary
 ```
 
-Create the database and apply `schema.sql` as its owner — the app user can't change the schema and can only add to the comments and the log. Then run `./aprova` with the variables of `.env.example` set and `APROVA_CONFIG` pointing at your filled `aprova.yaml`.
+Create the database and apply `schema.sql` as its owner — the app user can't change the schema and can only add to the comments and the log. Then run `./aprova` with the variables of `panel.env.example` set and `APROVA_CONFIG` pointing at your filled `aprova.yaml`.
 
 ## API
 

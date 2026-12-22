@@ -1,8 +1,9 @@
 # Quickstart. Put it behind your reverse proxy (the session cookie needs HTTPS).
 #
-#   1. Register the OAuth app on your instance and fill .env   (see README > Install)
-#        cp .env.example .env
-#   2. cp aprova.example.yaml aprova.yaml   keep what you run, delete the rest
+#   1. Register the OAuth app on your instance and fill the two env files (see README > Install)
+#        cp .env.example .env                 # compose's: the database passwords, the image
+#        cp panel.env.example panel.env       # aprova's secrets: the OAuth app, the key, the apps' tokens
+#   2. mkdir -p config && cp config.example.yaml config/aprova.yaml   keep what you run, delete the rest
 #   3. docker compose up -d
 #
 # Postgres applies schema.sql on first boot only (an empty data dir). After an
@@ -16,11 +17,16 @@ services:
     # build: .              # to build from this checkout instead of pulling the image
     container_name: aprova
     restart: unless-stopped
-    env_file: .env
+    env_file: panel.env
+    environment:
+      APROVA_CONFIG: /config/aprova.yaml
+      APROVA_DB_HOST: postgres
+      APROVA_DB_NAME: ${APROVA_DB_NAME:-aprova}
+      APROVA_DB_PASSWORD: ${APROVA_DB_PASSWORD:?set APROVA_DB_PASSWORD in .env}
     volumes:
-      # aprova reads it again every 30 s; an editor that saves by renaming the file isn't seen
-      # through this single-file mount: restart, or mount a directory and point APROVA_CONFIG into it.
-      - ./aprova.yaml:/config/aprova.yaml:ro
+      # the folder, not the file: aprova reads aprova.yaml again every 30 s, and a mounted
+      # file keeps its old content after an editor saves it by renaming
+      - ./config:/config:ro
     read_only: true
     tmpfs: ["/tmp:size=64m"]
     cap_drop: [ALL]

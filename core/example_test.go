@@ -18,7 +18,7 @@ func exampleEnv() map[string]string {
 	}
 }
 
-// fullExampleEnv is every variable aprova.example.yaml names, with fake values.
+// fullExampleEnv is every variable config.example.yaml names, with fake values.
 func fullExampleEnv() map[string]string {
 	env := exampleEnv()
 	for k, v := range map[string]string{
@@ -34,7 +34,7 @@ func fullExampleEnv() map[string]string {
 }
 
 func TestExampleConfigLoads(t *testing.T) {
-	raw, err := os.ReadFile("../aprova.example.yaml")
+	raw, err := os.ReadFile("../config.example.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestExampleConfigLoads(t *testing.T) {
 }
 
 // A small valid config, mutated below so each change makes ParseConfig refuse it.
-// It is the test's own fixture, independent of aprova.example.yaml (which sets
+// It is the test's own fixture, independent of config.example.yaml (which sets
 // every key).
 const refuseBase = `instance: https://example.social
 base_url: https://aprova.example.social

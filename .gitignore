@@ -5,3 +5,5 @@ data/
 /aprova-agent
 .claude/worktrees/
 aprova.yaml
+*.env
+/config/

@@ -3,6 +3,36 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.30.0 — 2026-12-22
+
+The files follow the template's decision 0004 (one name per app). Nothing in the code changes:
+`APROVA_CONFIG` has no default, the prefix stays `APROVA_`, and a Kubernetes install already reads
+`/config/aprova.yaml`.
+
+- `aprova.example.yaml` is now `config.example.yaml` (back to the template's name), copied to
+  `config/aprova.yaml`.
+- `.env.example` is now `panel.env.example`: the panel's secrets and its database variables. A new,
+  short `.env.example` holds only what the bundled compose needs (`APROVA_DB_PASSWORD`,
+  `POSTGRES_SUPERUSER_PASSWORD`, `APROVA_IMAGE`, `APROVA_DB_NAME`), so the Postgres superuser
+  password no longer reaches the aprova container.
+- `docker-compose.yml` reads `panel.env`, sets `APROVA_CONFIG=/config/aprova.yaml`, `APROVA_DB_HOST`,
+  `APROVA_DB_NAME` and `APROVA_DB_PASSWORD` itself, and mounts the folder `./config` read-only at
+  `/config` instead of the single file `./aprova.yaml` (an editor that saves by renaming is now seen
+  by the 30-second reload).
+- README and AGENTS name the layout: on a Docker host `/etc/aprova/config/aprova.yaml` mounted as a
+  folder at `/config`, the secrets in `/etc/aprova/panel.env`, the container `aprova`.
+- No schema change.
+
+### Upgrading
+
+- **Kubernetes:** nothing to do. The ConfigMap is mounted as a folder at `/config` and
+  `APROVA_CONFIG=/config/aprova.yaml` already.
+- **The bundled compose:** `mkdir -p config && mv aprova.yaml config/aprova.yaml`, then split `.env`:
+  keep `APROVA_DB_PASSWORD`, `POSTGRES_SUPERUSER_PASSWORD` (and `APROVA_IMAGE`, `APROVA_DB_NAME` if
+  set) in `.env`, move everything else to `panel.env` (see `panel.env.example`), and you may drop
+  `APROVA_CONFIG` and `APROVA_DB_HOST` from it (the compose sets them). `docker compose up -d`.
+  The database and its data are untouched.
+
 ## 0.29.0 — 2026-12-21
 
 ### Breaking

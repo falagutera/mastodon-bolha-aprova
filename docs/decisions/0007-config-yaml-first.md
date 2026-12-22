@@ -53,6 +53,6 @@ wave. 0.28.0 must start unchanged on production's file and environment.
 - Production can drop its plain `env` entries for the mail servers and the proxies (CHANGELOG
   0.28.0, "Adopting the file"); a setting changes by a commit to the ConfigMap.
 - A new setting: a field in `Config` (or a section of it), a `fileKeys` entry when it stands for
-  a variable, and a line in `aprova.example.yaml` (`TestExampleHasEveryKey`).
+  a variable, and a line in `config.example.yaml` (`TestExampleHasEveryKey`).
 - At 1.0: drop the variables the file replaces.
 - `aprova-agent` is out of this: it runs next to another app and keeps its `APROVA_AGENT_*`.
