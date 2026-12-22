@@ -3,6 +3,25 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.28.0 — 2026-12-21
+
+- **Every setting can be in `aprova.yaml`** (decision 0007). New keys: `trusted_proxies`, `smtp` (`host`, `port`, `tls`, `user`) and `imap` (`host`, `port`, `user`), each standing for its `APROVA_*` variable. A key the file sets wins; the variable still counts when the file leaves the key out (until 1.0), and the start log lists those. Nothing changes for a file and environment that worked on 0.27.0.
+- **Secrets stay in the environment.** `smtp.password_env`, `imap.password_env`, `team_chat_env` and `lookups.hibp_key_env` / `abuseipdb_key_env` / `cleantalk_key_env` may name another variable for one, outside `APROVA_*` and not shared. The database (`APROVA_DB_*`), `APROVA_LISTEN`, `APROVA_CLIENT_ID`, `APROVA_CLIENT_SECRET` and `APROVA_ENCRYPTION_KEY` are variables only.
+- **A module's credential can no longer name one of aprova's own variables** (`token_env: APROVA_ENCRYPTION_KEY` would send the key to that app); two services may still share a token, as the digest and the DM lookup do.
+- **aprova reads the file again every 30 seconds.** `lang` and `config_source` change at once; any other change is logged as `restart to apply <keys>`. A file that doesn't load is refused, the reason logged, and the last good one stays, also across a restart.
+- **Errors name the key, never the value:** a value quoted in an error reads "a value", and a second YAML document in the file is refused.
+- `config.example.yaml` is now `aprova.example.yaml` and sets every key.
+- **Apply `schema.sql` as the database owner before starting this version.** It adds `confkit_last_good` (one row, the last good file; no secret) with `SELECT, INSERT, UPDATE` for `aprova`. Safe to run again. Without it 0.28.0 still starts, but keeps no copy, and the log says so at every start.
+
+### Adopting the file
+
+- **First the file.** In k8s-config `apps/aprova/configmap.yaml`, add to `aprova.yaml` (top level) the values the Deployment's plain `env` entries hold today: `APROVA_TRUSTED_PROXIES` as the list `trusted_proxies` (one CIDR per entry), `APROVA_SMTP_HOST`, `APROVA_SMTP_PORT`, `APROVA_SMTP_TLS`, `APROVA_SMTP_USER` as `smtp.host`, `smtp.port` (a number), `smtp.tls`, `smtp.user`, and `APROVA_IMAP_HOST`, `APROVA_IMAP_USER` as `imap.host`, `imap.user`. Roll it out and check a pod's log for `config: from the file: trusted_proxies, smtp.host, smtp.port, smtp.tls, smtp.user, imap.host, imap.user`.
+- **Then the environment.** In `apps/aprova/deployment.yaml`, drop those seven `env` entries. Not before the file: a pod that starts without them and without the keys runs with no SMTP host and no trusted proxies, and no error says so. Afterwards the start log no longer has a "still read from the environment" line.
+- **Keep** `APROVA_CONFIG` (`/config/aprova.yaml`), `APROVA_DB_HOST`, `APROVA_DB_PORT` and `envFrom` the `aprova-env` Secret as they are: the passwords, tokens and keys stay there, under the names the file already uses.
+- The ConfigMap is already mounted as a directory (`/config`, no `subPath`), so later edits reach the pods without a restart; only `lang` and `config_source` apply that way, and the log names the keys that need a rollout.
+- **Rolling back to 0.27.0:** it refuses a file with the new keys (unknown fields), so put the `env` entries back and remove the keys from the ConfigMap first. The `confkit_last_good` table can stay.
+- Order: apply `schema.sql` as the owner, deploy 0.28.0 with today's ConfigMap and Deployment (nothing changes), then the two steps above.
+
 ## 0.27.0 — 2026-12-21
 
 - **The queue and the decision log come a page at a time.** The panel shows 50 rows per page with "← Previous · Showing 51–100 of 230 · page 2 of 5 · Next →" under the list (pills, both languages). The queue's links keep the profile tab and the status filter; the cards on top and each service's "N pending" still count the whole queue, and a service whose requests are all on other pages says so on page 1. A page number past the end (the queue shrank while the tab was open) shows the last page. The log used to stop at the latest 300 entries; now every entry is reachable.
