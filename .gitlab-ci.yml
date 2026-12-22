@@ -35,7 +35,7 @@ test:
     # Each module can be left out of a build.
     # Same loop as AGENTS.md; a new module adds its name to both.
     - for t in agent forgejo gitlab lemmy mastodon peertube writefreely; do go build -tags no_$t ./... || exit 1; done
-    - go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+    - go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
     - "$(go env GOPATH)/bin/govulncheck ./..."
 
 build:
