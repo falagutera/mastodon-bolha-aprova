@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // prodYAML has the shape of production's aprova.yaml (k8s-config apps/aprova/configmap.yaml):
@@ -318,7 +318,7 @@ func TestFileErrorsNeverEchoValues(t *testing.T) {
 	env := prodEnv()
 	for _, tc := range []struct{ doc, want string }{
 		{prodYAML + "smtp:\n  tls: " + secret + "\n", "smtp.tls must be starttls or tls"},
-		{prodYAML + "smtp:\n  port: " + secret + "\n", "cannot unmarshal"},
+		{prodYAML + "smtp:\n  port: " + secret + "\n", "into "},
 		{prodYAML + "smtp:\n  port: 70000\n", "smtp.port: a port"},
 		{prodYAML + "smtp:\n  host: ' '\n", "smtp.host: empty"},
 		{prodYAML + "trusted_proxies: [" + secret + "]\n", "trusted_proxies"},
@@ -328,7 +328,7 @@ func TestFileErrorsNeverEchoValues(t *testing.T) {
 		{strings.Replace(prodYAML, "lang: pt-BR\nconfig", "lang: pt-BR\ntimezone: "+secret+"\nconfig", 1), "timezone"},
 		{strings.Replace(prodYAML, "[Guardians,", "["+secret+":x,", 1), "role"},
 		{strings.Replace(prodYAML, "modules: [mastodon,", "modules: ["+secret+", mastodon,", 1), "module"},
-		{strings.Replace(prodYAML, "info_stale_days: 7", "info_stale_days: "+secret, 1), "cannot unmarshal"},
+		{strings.Replace(prodYAML, "info_stale_days: 7", "info_stale_days: "+secret, 1), "into "},
 		{prodYAML + "---\nlang: en\n", "more than one"},
 		{strings.Replace(prodYAML, "services: [gitlab-gcn]", "services: ["+secret+"]", 1), "services lists one"},
 		{strings.Replace(prodYAML, "url: https://jorn.example\n    name", "url: https://"+strings.ToLower(secret)+".example\n    name", 1), "role"},

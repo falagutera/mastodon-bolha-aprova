@@ -15,7 +15,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
 	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // aprova.yaml, YAML first (decisions 0007 and 0008). The file APROVA_CONFIG names always held

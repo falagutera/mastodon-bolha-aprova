@@ -14,7 +14,7 @@ set -u
 
 # ---------------------------------------------------------------- Per-repo settings
 APP=aprova
-GO_IMAGE=golang:1.26-alpine     # the image of the `test` job
+GO_IMAGE=golang:1.27-alpine     # the image of the `test` job
 PG_IMAGE=postgres:17-alpine     # the `test` job's service (empty: no database)
 # environment of the postgres container, one VAR=value per line
 PG_ENV='POSTGRES_PASSWORD=admin'
