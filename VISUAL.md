@@ -1,6 +1,6 @@
 # VISUAL.md — the look of our apps
 
-<!-- open/base/ui 0.5.1 — copied by sync.sh; change it in open/base/ui, not in the copy. -->
+<!-- open/base/ui 0.5.2 — copied by sync.sh; change it in open/base/ui, not in the copy. -->
 
 Every web app we build looks like one family. The reference is **numeros**
 (`open/bolha/numeros`); atualiza and id follow it too. The stylesheet and this document live in
@@ -13,7 +13,7 @@ Two families, same tokens and components, different accent:
 | family | where | accent (light / dark) | "part of" |
 |---|---|---|---|
 | **bolha** | `open/bolha/*`, the community's tools | yellow `#F5B301` / `#FFC72C` | bolha.io |
-| **gcn** | `open/gcn/*`, gutocarvalho.net tools | red `#D7263D` / `#FF4D5E` | gutocarvalho.net |
+| **gcn** | `open/gcn/*`, `open/vigia/*`, gutocarvalho.net tools | red `#D7263D` / `#FF4D5E` | gutocarvalho.net |
 
 `<html data-family="gcn">` switches the accent; in the Go template, `new.sh` sets it from the
 project's path (`GOAPP_FAMILY`).
