@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // prodYAML has the shape of production's aprova.yaml (k8s-config apps/aprova/configmap.yaml):
