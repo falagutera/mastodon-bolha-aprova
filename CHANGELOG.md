@@ -3,6 +3,23 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.29.0 — 2026-12-21
+
+### Breaking
+
+- **The settings come only from `aprova.yaml`** (decision 0008, superseding 0007's fallback). `trusted_proxies`, `smtp` (`host`, `port`, `tls`, `user`) and `imap` (`host`, `port`, `user`) no longer fall back to their variables: a key the file leaves out takes its default (no SMTP or IMAP host, ports 587 and 993, `starttls`, no trusted proxy).
+- **A former setting variable in the environment stops the start:** `APROVA_TRUSTED_PROXIES`, `APROVA_SMTP_HOST`, `APROVA_SMTP_PORT`, `APROVA_SMTP_TLS`, `APROVA_SMTP_USER`, `APROVA_IMAP_HOST`, `APROVA_IMAP_PORT` or `APROVA_IMAP_USER`, set and not empty. The error names each one and the key that replaces it (`APROVA_SMTP_HOST (now smtp.host)`), never the value. The check runs before the file, so not even the last good copy from the database starts with one of them set.
+- The environment holds only `APROVA_LISTEN`, `APROVA_CONFIG`, `APROVA_DB_*`, `APROVA_CLIENT_ID`, `APROVA_CLIENT_SECRET`, `APROVA_ENCRYPTION_KEY` and the other secrets, under their default names (`APROVA_SMTP_PASSWORD`, `APROVA_IMAP_PASSWORD`, `APROVA_TEAM_CHAT`, `APROVA_HIBP_KEY`, `APROVA_ABUSEIPDB_KEY`, `APROVA_CLEANTALK_KEY`) or the names a `*_env` key chooses. Those rules are unchanged.
+- The start log no longer has the "still read from the environment" line; "from the file:" still lists the keys the file sets.
+- No schema change.
+
+### Upgrading
+
+- **Move any former setting variable into the file first**, as in 0.28.0's "Adopting the file": `APROVA_TRUSTED_PROXIES` as the list `trusted_proxies`, `APROVA_SMTP_*` as `smtp.host`/`port` (a number)/`tls`/`user`, `APROVA_IMAP_*` as `imap.host`/`port`/`user`. Then remove the variables (plain `env` entries and any key of an `envFrom` Secret or ConfigMap). 0.28.0 runs fine on that, so do it before deploying 0.29.0.
+- An install that already did 0.28.0's adoption needs nothing: its Deployment sets only `APROVA_CONFIG`, `APROVA_DB_HOST`, `APROVA_DB_PORT` and the Secret with the secrets.
+- A pod that refuses to start logs `config: the environment sets APROVA_… (now …)`: move that one and roll out again.
+- Rolling back to 0.28.0 needs no change: it reads the same file.
+
 ## 0.28.0 — 2026-12-21
 
 - **Every setting can be in `aprova.yaml`** (decision 0007). New keys: `trusted_proxies`, `smtp` (`host`, `port`, `tls`, `user`) and `imap` (`host`, `port`, `user`), each standing for its `APROVA_*` variable. A key the file sets wins; the variable still counts when the file leaves the key out (until 1.0), and the start log lists those. Nothing changes for a file and environment that worked on 0.27.0.
