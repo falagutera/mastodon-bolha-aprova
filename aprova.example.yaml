@@ -4,8 +4,11 @@
 #
 # Secrets never go here. They stay in the environment (see .env.example), and this file only
 # names the variables that hold them (the keys ending in _env). The environment also holds where
-# aprova runs and its database: APROVA_LISTEN, APROVA_DB_* (host, port, user, password, name,
-# sslmode), APROVA_CLIENT_ID, APROVA_CLIENT_SECRET and APROVA_ENCRYPTION_KEY.
+# aprova runs and its database: APROVA_LISTEN, APROVA_CONFIG, APROVA_DB_* (host, port, user,
+# password, name, sslmode), APROVA_CLIENT_ID, APROVA_CLIENT_SECRET and APROVA_ENCRYPTION_KEY.
+# Every setting is read only from here: since 0.29 a former setting variable (APROVA_TRUSTED_PROXIES,
+# APROVA_SMTP_HOST/PORT/TLS/USER, APROVA_IMAP_HOST/PORT/USER) in the environment stops the start,
+# naming the variable and the key below that replaces it.
 #
 # aprova reads this file again every 30 s. `lang` and `config_source` change at once; the rest
 # waits for a restart, and the log names the keys. A file that doesn't load is refused, the
@@ -46,11 +49,11 @@ internal_routes:
   example.social: http://web.example.svc.cluster.local:3000
 
 # The proxies in front of aprova whose X-Forwarded-For names the client, for the sign-in rate
-# limit (APROVA_TRUSTED_PROXIES). Leave it out (or []) and the peer address counts, so every
+# limit (formerly APROVA_TRUSTED_PROXIES). Leave it out (or []) and the peer address counts, so every
 # client behind a proxy shares one limit.
 trusted_proxies: [10.42.0.0/16, 127.0.0.1]
 
-# E-mail to applicants: rejections, questions, welcome and approval e-mails (APROVA_SMTP_*).
+# E-mail to applicants: rejections, questions, welcome and approval e-mails (formerly APROVA_SMTP_*).
 # Without a host, aprova can't ask for more information and rejects without telling the
 # applicant. The user is also the bounce mailbox, read over IMAPS with the same password.
 smtp:
@@ -61,7 +64,7 @@ smtp:
   # The variable with the password: APROVA_SMTP_PASSWORD, or a name of your own outside APROVA_*.
   password_env: APROVA_SMTP_PASSWORD
 
-# The reply-to mailbox, read over IMAPS every minute for applicants' answers (APROVA_IMAP_*).
+# The reply-to mailbox, read over IMAPS every minute for applicants' answers (formerly APROVA_IMAP_*).
 # Off without a host; then moderators paste answers with "Record answer". Keep it a different
 # address from smtp.user.
 imap:

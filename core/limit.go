@@ -96,7 +96,7 @@ func (s *Server) limitSignIn(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // clientIP is the address of the person: RemoteAddr, unless that is a trusted proxy
-// (APROVA_TRUSTED_PROXIES), in which case the right-most X-Forwarded-For entry that isn't
+// (trusted_proxies), in which case the right-most X-Forwarded-For entry that isn't
 // one. Without trusted proxies the header is ignored: anyone can send it.
 func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

@@ -64,18 +64,18 @@ and `t.Log(body)`. `TestEveryPageRenders` executes every template in both langua
 | `wire/wire.go`, `modules/agent/` | the agent protocol (HMAC-SHA256 over method, path, time, body hash; `wire.ID` pattern) and the module that speaks it |
 | `cmd/aprova-agent/` | the agent: `main.go` (signed handler, one decision at a time), `recipes.go` + `recipes/`, `script.go` (runs a recipe, no shell) |
 | `core/config.go` | `aprova.yaml` + env, `validate` (https only, modules on only when listed, `sign_in` instances, role keys, `auth: moderator` only on a sign-in instance whose profile names only that instance's roles) |
-| `core/config_file.go` | YAML first (rule 13, decision 0007): `fileKeys` (each key and the `APROVA_*` it stands for), `over` (the file in front of the environment), the `*_env` rules, `ConfigFile` (confkit reloader, last good copy in `confkit_last_good`, `liveKeys`, "restart to apply") |
+| `core/config_file.go` | YAML first (rule 13, decisions 0007 and 0008): `fileKeys` (each key and the former `APROVA_*` or secret default it stands for), `checkFormerEnv` (a former setting variable refuses the start), `over` (settings only from the file), the `*_env` rules, `ConfigFile` (confkit reloader, last good copy in `confkit_last_good`, `liveKeys`, "restart to apply") |
 | `core/server.go` | routes, `page`/`action` wrappers (session, same-site, CSRF, 64 KiB form), `securityHeaders` (CSP), queue |
 | `core/paging.go` | the pager of the panel and the API's pages (why OFFSET is safe for the log) |
 | `core/actions.go` | `buildRequest` and `act`: every page and API action ends here; `apply` holds the review/quorum logic |
 | `core/policy.go` | who may view, review, decide, bulk-reject, de-escalate; `tally` (one quorum for both directions) |
 | `core/auth.go`, `core/api.go`, `core/crypto.go` | OAuth sign-in on each sign-in instance (one callback, the instance in the sealed state), sessions (tokens sealed with AES-GCM), role re-check on the person's own instance, API tokens and their scopes |
-| `core/limit.go` | the sign-in rate limit per client IP, and `clientIP` behind `APROVA_TRUSTED_PROXIES` |
+| `core/limit.go` | the sign-in rate limit per client IP, and `clientIP` behind `trusted_proxies` |
 | `core/inbox.go`, `notify.go`, `welcome.go`, `digest.go`, `dmteam.go` | IMAP replies and bounces, SMTP, welcome e-mail, Mattermost/DM digests, bot recipients by role |
 | `core/rules.go` | the "How it works" page, built from the running config |
 | `core/i18n.go`, `core/templates/`, `core/assets/` | every text in `en` and `pt-BR`; HTML templates; CSS and fonts |
 | `schema.sql` | tables and **every grant** to the `aprova` role (the app can't alter its schema) |
-| `docs/decisions/` | why aprova differs from the template (open/base/go-app-template): 0002 own Mastodon sign-in, 0003 PostgreSQL only with `schema.sql` by the owner, 0004 tickers in the panel (and why two replicas act once), 0005 web tokens that act, 0006 own SMTP/Mattermost/DM code, 0007 every setting in `aprova.yaml`. An expensive change gets a new record in the same commit |
+| `docs/decisions/` | why aprova differs from the template (open/base/go-app-template): 0002 own Mastodon sign-in, 0003 PostgreSQL only with `schema.sql` by the owner, 0004 tickers in the panel (and why two replicas act once), 0005 web tokens that act, 0006 own SMTP/Mattermost/DM code, 0007 every setting in `aprova.yaml`, 0008 settings only from the file. An expensive change gets a new record in the same commit |
 
 Tests: `core/harness_test.go` builds the world (fake Mastodon instances `bolha` and `jorn`, both sign-in instances
 with their own OAuth app and people whose account ids repeat, `loginJorn` signs in through the second; fake GitLab,
@@ -150,16 +150,19 @@ A change that weakens one of these is a bug, even if no test catches it yet.
     `TestSignInThroughASecondInstance`, `TestSignInStateCannotSwitchInstance`, `TestSameIDOnTwoInstancesAreTwoVoters`,
     `TestQualifiedRoleGrantsOnlyItsProfile`, `TestPrimaryOnlyRoleCannotSeeTheSecondaryOnlyProfile`,
     `TestAPITokenOfASecondInstanceUser`, `TestDMPreferencesStayOnThePrimary`, `TestSignInConfigErrors`, `TestSchemaMigrationIsIdempotent`.
-13. **Config is YAML first** (the template's rule 2; decision 0007). Every setting is in `aprova.yaml`, decoded
-    strictly (`confkit.Decode`); `trusted_proxies`, `smtp.*`, `imap.*` stand for their `APROVA_*` and win over them
-    (the environment fills the rest until 1.0). The environment holds only `APROVA_LISTEN`, `APROVA_CONFIG`,
-    `APROVA_DB_*` and the secrets; a secret is only ever a `*_env` variable name. The new `*_env` keys name their own
-    default or a variable outside `APROVA_*`, never shared; a module's credential never names one of aprova's own.
+13. **Config is YAML first** (the template's rule 2; decisions 0007 and 0008). Every setting is in `aprova.yaml`, decoded
+    strictly (`confkit.Decode`), and only there: `trusted_proxies`, `smtp.*`, `imap.*` never fall back to a variable,
+    and a former setting variable (`APROVA_TRUSTED_PROXIES`, `APROVA_SMTP_HOST/PORT/TLS/USER`, `APROVA_IMAP_HOST/PORT/USER`)
+    in the environment refuses the start (`checkFormerEnv`, before any file or last good copy), naming the variable and
+    its key, never the value. The environment holds only `APROVA_LISTEN`, `APROVA_CONFIG`, `APROVA_DB_*` and the
+    secrets (their default names, or those a `*_env` key chooses); a secret is only ever a `*_env` variable name.
+    The new `*_env` keys name their own default or a variable outside `APROVA_*`, never shared; a module's
+    credential never names one of aprova's own.
     Errors name the key, never the value (`scrub`). A changed file is reloaded every 30 s: only `liveKeys` (`lang`,
     `config_source`) change at once, read through `liveCfg`, never `s.cfg`; the rest is logged as "restart to apply".
     A broken file is refused and the last good one stays, across restarts (`confkit_last_good`). Guarded by
-    `TestFileOverEnv` (production's shape: today's env and the same settings in the file build one config),
-    `TestEnvAliasRefused`, `TestFileErrorsNeverEchoValues`, `TestReload`, `TestLastGoodInDatabase`, and
+    `TestFileOnly` (production's shape: its file and env build the config, a key left out takes its default),
+    `TestFormerEnvRefused`, `TestEnvAliasRefused`, `TestFileErrorsNeverEchoValues`, `TestReload`, `TestLastGoodInDatabase`, and
     `TestExampleHasEveryKey` (a new key goes in `aprova.example.yaml`, and in `fileKeys` if it stands for a variable).
 
 ## Adding a module (the usual change)

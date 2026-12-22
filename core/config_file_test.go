@@ -111,12 +111,20 @@ lookups:
   domains: [iptools]
 `
 
-// prodSettings are the deployment's plain env entries (deployment.yaml), with fake values.
+// prodSettings are the deployment's plain env entries (deployment.yaml, besides APROVA_CONFIG),
+// with fake values.
 var prodSettings = []struct{ k, v string }{
 	{"APROVA_DB_HOST", "db.example"}, {"APROVA_DB_PORT", "6543"},
-	{"APROVA_TRUSTED_PROXIES", "192.0.2.0/24,198.51.100.0/24"},
-	{"APROVA_SMTP_HOST", "smtp.example"}, {"APROVA_SMTP_PORT", "587"}, {"APROVA_SMTP_TLS", "starttls"}, {"APROVA_SMTP_USER", "aprova@bolha.example"},
-	{"APROVA_IMAP_HOST", "imap.example"}, {"APROVA_IMAP_USER", "cadastro@bolha.example"},
+}
+
+// formerSettings are the variables 0.27 read the settings from (0.28 still did, under the file),
+// with fake values: since 0.29 each one in the environment refuses the start.
+var formerSettings = []struct{ k, key, v string }{
+	{"APROVA_TRUSTED_PROXIES", "trusted_proxies", "192.0.2.0/24"},
+	{"APROVA_SMTP_HOST", "smtp.host", "old-smtp.example"}, {"APROVA_SMTP_PORT", "smtp.port", "2525"},
+	{"APROVA_SMTP_TLS", "smtp.tls", "starttls"}, {"APROVA_SMTP_USER", "smtp.user", "old@bolha.example"},
+	{"APROVA_IMAP_HOST", "imap.host", "old-imap.example"}, {"APROVA_IMAP_PORT", "imap.port", "1993"},
+	{"APROVA_IMAP_USER", "imap.user", "old-cadastro@bolha.example"},
 }
 
 // prodSecrets are the keys of the aprova-env Secret (secret.yaml), with fake values.
@@ -126,7 +134,7 @@ var prodSecrets = []string{"APROVA_CLIENT_ID", "APROVA_CLIENT_SECRET", "APROVA_D
 	"APROVA_JORNALISMO_TOKEN", "APROVA_BOLHAUS_TOKEN", "APROVA_BOLHAUS_ACT_TOKEN", "APROVA_BOT_TOKEN", "APROVA_HIBP_KEY",
 	"APROVA_ABUSEIPDB_KEY", "APROVA_CLEANTALK_KEY"}
 
-// prodFileKeys is what the adoption adds to the file (CHANGELOG 0.28.0, "Adopting the file").
+// prodFileKeys are the settings production's file holds since 0.28.0 ("Adopting the file").
 const prodFileKeys = `trusted_proxies: [192.0.2.0/24, 198.51.100.0/24]
 smtp:
   host: smtp.example
@@ -138,7 +146,7 @@ imap:
   user: cadastro@bolha.example
 `
 
-func prodEnv(withSettings bool) map[string]string {
+func prodEnv() map[string]string {
 	env := map[string]string{}
 	for _, k := range prodSecrets {
 		env[k] = "fake-" + strings.ToLower(k)
@@ -146,9 +154,7 @@ func prodEnv(withSettings bool) map[string]string {
 	env["APROVA_ENCRYPTION_KEY"] = strings.Repeat("e", 64)
 	env["APROVA_TEAM_CHAT"] = "https://chat.example/invite/x"
 	for _, s := range prodSettings {
-		if withSettings || strings.HasPrefix(s.k, "APROVA_DB_") {
-			env[s.k] = s.v
-		}
+		env[s.k] = s.v
 	}
 	return env
 }
@@ -166,62 +172,46 @@ func withoutFileKeys(c *Config) *Config {
 	return &d
 }
 
-// TestFileOverEnv: production's file and environment as they are today build the config 0.27
-// built; the same settings moved into the file build the same config; and a key the file sets
-// wins over its variable.
-func TestFileOverEnv(t *testing.T) {
-	today, err := ParseConfig([]byte(prodYAML), getter(prodEnv(true)))
+// TestFileOnly: production's file and environment build the config 0.28 built, the settings
+// read only from the file; a key the file leaves out takes its default, never a variable; the
+// secrets come from their default variables or the ones the file names.
+func TestFileOnly(t *testing.T) {
+	c, err := ParseConfig([]byte(prodYAML+prodFileKeys), getter(prodEnv()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// what 0.27 read from these variables
 	for _, tc := range []struct{ got, want string }{
-		{today.SMTPHost, "smtp.example"}, {today.SMTPPort, "587"}, {today.SMTPTLS, "starttls"}, {today.SMTPUser, "aprova@bolha.example"},
-		{today.SMTPPass, "fake-aprova_smtp_password"}, {today.IMAPHost, "imap.example"}, {today.IMAPPort, "993"},
-		{today.IMAPUser, "cadastro@bolha.example"}, {today.IMAPPass, "fake-aprova_imap_password"}, {today.DBHost, "db.example"},
-		{today.DBPort, "6543"}, {today.DBUser, "aprova"}, {today.DBName, "aprova"}, {today.DBSSLMode, "prefer"}, {today.Listen, ":8080"},
-		{today.TeamChat, "https://chat.example/invite/x"}, {today.Lookups.HIBPKey, "fake-aprova_hibp_key"},
-		{today.Lookups.CleanTalkKey, "fake-aprova_cleantalk_key"}, {today.Services["bolha-us"].digestToken, "fake-aprova_bolhaus_token"},
-		{today.Profiles["bolha"].MastodonDM.lookupToken, "fake-aprova_bolhaus_token"},
+		{c.SMTPHost, "smtp.example"}, {c.SMTPPort, "587"}, {c.SMTPTLS, "starttls"}, {c.SMTPUser, "aprova@bolha.example"},
+		{c.SMTPPass, "fake-aprova_smtp_password"}, {c.IMAPHost, "imap.example"}, {c.IMAPPort, "993"},
+		{c.IMAPUser, "cadastro@bolha.example"}, {c.IMAPPass, "fake-aprova_imap_password"}, {c.DBHost, "db.example"},
+		{c.DBPort, "6543"}, {c.DBUser, "aprova"}, {c.DBName, "aprova"}, {c.DBSSLMode, "prefer"}, {c.Listen, ":8080"},
+		{c.TeamChat, "https://chat.example/invite/x"}, {c.Lookups.HIBPKey, "fake-aprova_hibp_key"},
+		{c.Lookups.CleanTalkKey, "fake-aprova_cleantalk_key"}, {c.Services["bolha-us"].digestToken, "fake-aprova_bolhaus_token"},
+		{c.Profiles["bolha"].MastodonDM.lookupToken, "fake-aprova_bolhaus_token"},
 	} {
 		if tc.got != tc.want {
-			t.Errorf("today's environment: got %q, want %q", tc.got, tc.want)
+			t.Errorf("production: got %q, want %q", tc.got, tc.want)
 		}
 	}
-	if len(today.trustedProxies) != 2 || len(today.file.keys()) != 0 {
-		t.Errorf("today's environment: proxies %v, file keys %v", today.trustedProxies, today.file.keys())
+	if len(c.trustedProxies) != 2 || len(c.file.keys()) != 7 {
+		t.Errorf("production: proxies %v, file keys %v", c.trustedProxies, c.file.keys())
 	}
 
-	moved, err := ParseConfig([]byte(prodYAML+prodFileKeys), getter(prodEnv(false)))
+	// the keys left out: defaults (no mail, no trusted proxy)
+	bare, err := ParseConfig([]byte(prodYAML), getter(prodEnv()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(withoutFileKeys(today), withoutFileKeys(moved)) {
-		t.Error("the settings moved into the file build another config")
+	if bare.SMTPHost != "" || bare.SMTPPort != "587" || bare.SMTPTLS != "starttls" || bare.IMAPHost != "" || bare.IMAPPort != "993" || len(bare.trustedProxies) != 0 {
+		t.Errorf("defaults: smtp %q:%q %q, imap %q:%q, proxies %v", bare.SMTPHost, bare.SMTPPort, bare.SMTPTLS, bare.IMAPHost, bare.IMAPPort, bare.trustedProxies)
 	}
-	if got := moved.file.fromEnv(getter(prodEnv(false))); len(got) != 0 {
-		t.Errorf("after the move, still from the environment: %v", got)
-	}
-	if got := today.file.fromEnv(getter(prodEnv(true))); len(got) != len(prodSettings)-2 {
-		t.Errorf("before the move, from the environment: %v", got)
-	}
-
-	// both set: the file wins
-	env := prodEnv(true)
-	env["APROVA_SMTP_HOST"], env["APROVA_TRUSTED_PROXIES"], env["APROVA_IMAP_PORT"] = "old.example", "192.0.2.1", "1993"
-	both, err := ParseConfig([]byte(prodYAML+prodFileKeys), getter(env))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if both.SMTPHost != "smtp.example" || len(both.trustedProxies) != 2 || both.IMAPPort != "1993" {
-		t.Errorf("file over env: smtp %q, proxies %v, imap port %q (the file leaves it out: the variable)", both.SMTPHost, both.trustedProxies, both.IMAPPort)
-	}
-	// trusted_proxies: [] is none, over a variable that lists some
-	none, err := ParseConfig([]byte(prodYAML+"trusted_proxies: []\n"), getter(env))
+	// trusted_proxies: [] is none
+	none, err := ParseConfig([]byte(prodYAML+"trusted_proxies: []\n"), getter(prodEnv()))
 	if err != nil || len(none.trustedProxies) != 0 {
 		t.Errorf("trusted_proxies []: %v, %v", none.trustedProxies, err)
 	}
 	// a secret renamed: read from the variable the file names
+	env := prodEnv()
 	env["MAIL_PASSWORD"], env["HIBP"] = "renamed-smtp", "renamed-hibp"
 	renamed, err := ParseConfig([]byte(prodYAML+"smtp:\n  password_env: MAIL_PASSWORD\nteam_chat_env: APROVA_TEAM_CHAT\n"), getter(env))
 	if err != nil || renamed.SMTPPass != "renamed-smtp" || renamed.TeamChat != "https://chat.example/invite/x" {
@@ -233,11 +223,56 @@ func TestFileOverEnv(t *testing.T) {
 	}
 }
 
+// TestFormerEnvRefused: each former setting variable in the environment refuses the config and
+// the start (even with a last good copy), the error naming the variable and its key, never the
+// value; with or without the key in the file.
+func TestFormerEnvRefused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "aprova.yaml")
+	if err := os.WriteFile(path, []byte(prodYAML+prodFileKeys), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range formerSettings {
+		env := prodEnv()
+		env[f.k] = f.v
+		for _, doc := range []string{prodYAML, prodYAML + prodFileKeys} {
+			_, err := ParseConfig([]byte(doc), getter(env))
+			if err == nil || !strings.Contains(err.Error(), f.k+" (now "+f.key+")") || !strings.Contains(err.Error(), "aprova.yaml") {
+				t.Errorf("%s: %v", f.k, err)
+				continue
+			}
+			if strings.Contains(err.Error(), f.v) {
+				t.Errorf("%s: the error shows the value: %v", f.k, err)
+			}
+		}
+		lg := &memLastGood{body: []byte(prodYAML + prodFileKeys)}
+		if _, err := openConfigFile(path, getter(env), lg); err == nil || !strings.Contains(err.Error(), f.k) {
+			t.Errorf("%s: the start went on: %v", f.k, err)
+		}
+	}
+	// all of them: one error names each
+	env := prodEnv()
+	for _, f := range formerSettings {
+		env[f.k] = f.v
+	}
+	_, err := ParseConfig([]byte(prodYAML), getter(env))
+	for _, f := range formerSettings {
+		if err == nil || !strings.Contains(err.Error(), f.k+" (now "+f.key+")") {
+			t.Errorf("all set, %s not named: %v", f.k, err)
+		}
+	}
+	// set but empty is not set; the secrets' default variables stay
+	env = prodEnv()
+	env["APROVA_SMTP_HOST"] = ""
+	if _, err := ParseConfig([]byte(prodYAML+prodFileKeys), getter(env)); err != nil {
+		t.Errorf("empty variable, or a secret's default: %v", err)
+	}
+}
+
 // TestEnvAliasRefused: a *_env key for one of aprova's secrets names its own variable or a fresh
 // one outside APROVA_*, never the database password, the encryption key or another key's
 // secret, and two keys never share one; a module's credential never names aprova's own.
 func TestEnvAliasRefused(t *testing.T) {
-	env := prodEnv(true)
+	env := prodEnv()
 	env["SHARED"], env["FRESH"] = "x", "y"
 	for _, tc := range []struct{ doc, want string }{
 		{"smtp:\n  password_env: APROVA_DB_PASSWORD\n", "smtp.password_env: APROVA_DB_PASSWORD is aprova's own"},
@@ -280,7 +315,7 @@ func TestEnvAliasRefused(t *testing.T) {
 // under the wrong key).
 func TestFileErrorsNeverEchoValues(t *testing.T) {
 	const secret = "hunter2SECRET"
-	env := prodEnv(true)
+	env := prodEnv()
 	for _, tc := range []struct{ doc, want string }{
 		{prodYAML + "smtp:\n  tls: " + secret + "\n", "smtp.tls must be starttls or tls"},
 		{prodYAML + "smtp:\n  port: " + secret + "\n", "cannot unmarshal"},
@@ -315,11 +350,6 @@ func TestFileErrorsNeverEchoValues(t *testing.T) {
 		if strings.Contains(err.Error(), secret) {
 			t.Errorf("%q: the error shows the value: %v", tc.want, err)
 		}
-	}
-	// the variable, when the file doesn't set the key
-	env["APROVA_SMTP_TLS"] = "ssl"
-	if _, err := ParseConfig([]byte(prodYAML), getter(env)); err == nil || !strings.Contains(err.Error(), "APROVA_SMTP_TLS must be") {
-		t.Errorf("variable named: %v", err)
 	}
 }
 
@@ -459,7 +489,7 @@ func TestReload(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	env := getter(prodEnv(true))
+	env := getter(prodEnv())
 	write(prodYAML)
 	lg := &memLastGood{}
 	cf, err := openConfigFile(path, env, lg)
@@ -488,7 +518,7 @@ func TestReload(t *testing.T) {
 	if got := s.liveCfg(); got.lang != "en" || !strings.HasPrefix(got.configSource, "https://git2.example/") {
 		t.Errorf("live keys not applied: %+v", got)
 	}
-	if s.cfg.Profiles["bolha"].Review.Quorum != 2 || s.cfg.SMTPHost != "smtp.example" {
+	if s.cfg.Profiles["bolha"].Review.Quorum != 2 || s.cfg.SMTPHost != "" {
 		t.Error("a restart-only key changed the running config")
 	}
 	msg := logs.String()
@@ -523,7 +553,7 @@ func TestReload(t *testing.T) {
 		t.Errorf("restart on a broken file: %+v", st)
 	}
 	logs.Reset()
-	cf2.logStart(env)
+	cf2.logStart()
 	if !strings.Contains(logs.String(), "started on the last good copy") {
 		t.Errorf("start log: %s", logs.String())
 	}
@@ -531,15 +561,15 @@ func TestReload(t *testing.T) {
 	if _, err := openConfigFile(path, env, &memLastGood{}); err == nil {
 		t.Error("broken file with no copy accepted")
 	}
-	// the start log names the settings still read from the environment
-	write(prodYAML)
+	// the start log names the settings the file holds
+	write(prodYAML + prodFileKeys)
 	cf3, err := openConfigFile(path, env, &memLastGood{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	logs.Reset()
-	cf3.logStart(env)
-	if !strings.Contains(logs.String(), "still read from the environment: APROVA_TRUSTED_PROXIES, APROVA_SMTP_HOST") {
+	cf3.logStart()
+	if !strings.Contains(logs.String(), "from the file: trusted_proxies, smtp.host, smtp.port, smtp.tls, smtp.user, imap.host, imap.user") {
 		t.Errorf("start log: %s", logs.String())
 	}
 }

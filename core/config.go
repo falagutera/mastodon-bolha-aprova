@@ -58,7 +58,8 @@ type Config struct {
 	InternalRoutes map[string]string `yaml:"internal_routes"`
 	routes         map[string]*url.URL
 
-	// From the environment.
+	// Built at start: secrets and the database from the environment, the rest from the
+	// file's keys (smtp.*, imap.*, trusted_proxies) or their defaults.
 	ClientID, ClientSecret, EncryptionKey  string
 	DBHost, DBPort, DBUser, DBPassword     string
 	DBName, DBSSLMode                      string
@@ -69,7 +70,7 @@ type Config struct {
 	// invite), shown in the panel only to signed-in moderators. It comes from the
 	// environment, not the YAML, so a public config repo never carries the invite.
 	TeamChat string
-	// trustedProxies (APROVA_TRUSTED_PROXIES, e.g. "10.42.0.0/16,127.0.0.1"): the proxies
+	// trustedProxies (trusted_proxies, e.g. [10.42.0.0/16, 127.0.0.1]): the proxies
 	// in front of aprova whose X-Forwarded-For names the client, for the sign-in rate
 	// limit. Empty: the peer address counts, so behind a proxy every client shares one.
 	trustedProxies []netip.Prefix
@@ -240,6 +241,9 @@ func ParseConfig(raw []byte, getenv func(string) string) (*Config, error) {
 }
 
 func parseConfig(raw []byte, getenv func(string) string) (*Config, error) {
+	if err := checkFormerEnv(getenv); err != nil {
+		return nil, err
+	}
 	c := &Config{}
 	if err := confkit.Decode(raw, c); err != nil {
 		return nil, fmt.Errorf("config: %w", err)

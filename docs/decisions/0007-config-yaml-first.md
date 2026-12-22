@@ -1,6 +1,6 @@
 # 0007. Every setting in aprova.yaml, over the environment for 0.x
 
-- Status: Accepted
+- Status: Accepted; the environment fallback superseded by [0008](0008-settings-only-in-the-file.md) (0.29.0)
 - Date: 2026-12-21
 
 ## Context

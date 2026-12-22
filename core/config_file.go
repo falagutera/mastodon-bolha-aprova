@@ -18,12 +18,13 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// aprova.yaml, YAML first (decision 0007). The file APROVA_CONFIG names always held the
-// instance, the services, the profiles and the texts. Since 0.28 it also holds the settings
-// that were only variables: each key below stands for one APROVA_* variable, goes through the
-// checks the variable always did, and wins over it; the environment still fills what the file
-// leaves out (until 1.0, which reads them only from the file). Errors name the key, never the
-// value.
+// aprova.yaml, YAML first (decisions 0007 and 0008). The file APROVA_CONFIG names always held
+// the instance, the services, the profiles and the texts. Since 0.28 it also holds the settings
+// that were only variables, and since 0.29 only the file does: each key below stands for one
+// former APROVA_* variable and goes through the checks the variable always did. A former setting
+// variable still set in the environment refuses the start (checkFormerEnv), naming the variable
+// and its key, never the value: it would otherwise be silently ignored. Errors name the key,
+// never the value.
 //
 // Secrets are never in the file. Fixed variables: APROVA_CLIENT_ID, APROVA_CLIENT_SECRET,
 // APROVA_ENCRYPTION_KEY, the database (APROVA_DB_*: the file's last good copy lives there),
@@ -78,7 +79,8 @@ type fileKey struct {
 	secret   bool
 }
 
-// fileKeys: every key that stands for a variable, in the file's order (aprova.example.yaml sets
+// fileKeys: every key that stands for a variable (a setting's former one, or a secret's
+// default), in the file's order (aprova.example.yaml sets
 // them all, TestExampleHasEveryKey).
 var fileKeys = []fileKey{
 	{key: "trusted_proxies", env: "APROVA_TRUSTED_PROXIES"},
@@ -95,6 +97,22 @@ var fileKeys = []fileKey{
 	{key: "lookups.hibp_key_env", env: "APROVA_HIBP_KEY", secret: true},
 	{key: "lookups.abuseipdb_key_env", env: "APROVA_ABUSEIPDB_KEY", secret: true},
 	{key: "lookups.cleantalk_key_env", env: "APROVA_CLEANTALK_KEY", secret: true},
+}
+
+// checkFormerEnv refuses an environment that still sets a former setting variable (a non-secret
+// fileKey's): since 0.29 aprova reads those settings only from aprova.yaml. The error names each
+// variable and its key, never the value.
+func checkFormerEnv(getenv func(string) string) error {
+	var set []string
+	for _, k := range fileKeys {
+		if !k.secret && getenv(k.env) != "" {
+			set = append(set, fmt.Sprintf("%s (now %s)", k.env, k.key))
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return fmt.Errorf("config: the environment sets %s: since 0.29 these settings come only from aprova.yaml; move each to its key and remove the variable", strings.Join(set, ", "))
 }
 
 // envOnly are aprova's variables no key stands for: where it runs, the database and the
@@ -127,9 +145,10 @@ func (f fileSettings) has(env string) bool {
 	return v || a
 }
 
-// name is how an error calls a setting: the file's key when the file sets it, else the variable.
+// name is how an error calls a setting: always its key (the file is the only place for it); a
+// secret by its key when the file names its variable, else by the variable.
 func (f fileSettings) name(env string) string {
-	if k, ok := keyOf(env); ok && f.has(env) {
+	if k, ok := keyOf(env); ok && (!k.secret || f.has(env)) {
 		return k.key
 	}
 	return env
@@ -143,8 +162,9 @@ func (f fileSettings) envName(env string) string {
 	return env
 }
 
-// over is getenv with the file in front: its values, and its secrets read from the variables it
-// names; the environment for everything else.
+// over is getenv with the file in front: the settings only from the file (a key it leaves out
+// reads as unset, never the former variable), its secrets from the variables it names (or their
+// defaults); the environment for everything else.
 func (f fileSettings) over(getenv func(string) string) func(string) string {
 	return func(k string) string {
 		if v, ok := f.vals[k]; ok {
@@ -152,6 +172,9 @@ func (f fileSettings) over(getenv func(string) string) func(string) string {
 		}
 		if n, ok := f.alias[k]; ok {
 			return getenv(n)
+		}
+		if fk, ok := keyOf(k); ok && !fk.secret {
+			return ""
 		}
 		return getenv(k)
 	}
@@ -164,19 +187,6 @@ func (f fileSettings) keys() []string {
 		if f.has(k.env) {
 			out = append(out, k.key)
 		}
-	}
-	return out
-}
-
-// fromEnv are the variables set in the environment for settings the file could hold but does
-// not: they still count in 0.x.
-func (f fileSettings) fromEnv(getenv func(string) string) []string {
-	var out []string
-	for _, k := range fileKeys {
-		if k.secret || f.has(k.env) || strings.TrimSpace(getenv(k.env)) == "" {
-			continue
-		}
-		out = append(out, k.env)
 	}
 	return out
 }
@@ -419,6 +429,9 @@ var (
 // copy there (confkit_last_good, schema.sql): a restart on a broken file starts on that copy,
 // and says so. A file is accepted only when it passes every check together with the environment.
 func OpenConfigFile(ctx context.Context, path string) (*ConfigFile, error) {
+	if err := checkFormerEnv(os.Getenv); err != nil {
+		return nil, err
+	}
 	var dbc Config
 	dbc.readDBEnv(os.Getenv)
 	if dbc.DBHost == "" || dbc.DBPassword == "" {
@@ -434,11 +447,15 @@ func OpenConfigFile(ctx context.Context, path string) (*ConfigFile, error) {
 		return nil, err
 	}
 	cf.db = db
-	cf.logStart(os.Getenv)
+	cf.logStart()
 	return cf, nil
 }
 
 func openConfigFile(path string, getenv func(string) string, lg confkit.LastGood) (*ConfigFile, error) {
+	// before the file: no copy of it, the last good one included, can start with these set
+	if err := checkFormerEnv(getenv); err != nil {
+		return nil, err
+	}
 	parse := func(b []byte) (*loaded, error) {
 		c, err := ParseConfig(b, getenv)
 		if err != nil {
@@ -460,7 +477,7 @@ func openConfigFile(path string, getenv func(string) string, lg confkit.LastGood
 // Config is the configuration the process started with.
 func (cf *ConfigFile) Config() *Config { return cf.started.cfg }
 
-func (cf *ConfigFile) logStart(getenv func(string) string) {
+func (cf *ConfigFile) logStart() {
 	_, st := cf.rl.Current()
 	switch {
 	case st.FromLastGood:
@@ -473,9 +490,6 @@ func (cf *ConfigFile) logStart(getenv func(string) string) {
 	f := cf.started.cfg.file
 	if keys := f.keys(); len(keys) > 0 {
 		log.Printf("config: from the file: %s", strings.Join(keys, ", "))
-	}
-	if vars := f.fromEnv(getenv); len(vars) > 0 {
-		log.Printf("config: still read from the environment: %s (aprova.yaml can hold them)", strings.Join(vars, ", "))
 	}
 }
 

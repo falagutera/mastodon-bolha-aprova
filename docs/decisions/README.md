@@ -20,3 +20,4 @@ Small choices that the code and its tests already explain don't need one.
 | [0005](0005-web-tokens-that-act.md) | Web tokens that can act (`requests:act`) |
 | [0006](0006-own-notification-code.md) | aprova's own SMTP, Mattermost and DM code, not goweb notify |
 | [0007](0007-config-yaml-first.md) | Every setting in `aprova.yaml`, over the environment for 0.x |
+| [0008](0008-settings-only-in-the-file.md) | Settings only in `aprova.yaml`; the environment holds only secrets (supersedes 0007's fallback) |
