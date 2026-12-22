@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/lookup"
+	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 	"gitlab.gutocarvalho.net/open/base/goweb/probe"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/internal/relnotes"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
@@ -163,6 +164,14 @@ func New(ctx context.Context, cfg *Config, opt Options) (*Server, error) {
 
 // Serve answers on hs until ctx ends, then finishes the requests in flight (goweb probe).
 func (s *Server) Serve(ctx context.Context, hs *http.Server) error { return s.probes.Serve(ctx, hs) }
+
+// Metrics is what the metrics.listen listener shows: the requests by route, never by path, and
+// whether the database answers. No service, person or request is ever in a label.
+func (s *Server) Metrics() *metrics.Registry {
+	m := metrics.New("aprova", Version)
+	m.Health(s.health)
+	return m
+}
 
 // Close releases the database.
 func (s *Server) Close() { s.db.pool.Close() }

@@ -15,6 +15,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/module"
 )
 
@@ -50,6 +51,8 @@ type Config struct {
 	// it works" page shows it next to the applicant e-mails. Default: the path of
 	// the file aprova read.
 	ConfigSource string `yaml:"config_source"`
+	// Metrics is the /metrics listener for Prometheus, on a port of its own; off when empty.
+	Metrics metrics.Config `yaml:"metrics"`
 	// Timezone the panel shows times in (IANA name). Default America/Sao_Paulo.
 	Timezone string `yaml:"timezone"`
 	loc      *time.Location
@@ -352,6 +355,9 @@ func (c *Config) validate(getenv func(string) string) error {
 	c.Lookups.HIBPKey, c.Lookups.AbuseIPDBKey, c.Lookups.CleanTalkKey = getenv("APROVA_HIBP_KEY"), getenv("APROVA_ABUSEIPDB_KEY"), getenv("APROVA_CLEANTALK_KEY")
 	if err := c.Lookups.Validate(); err != nil {
 		return err
+	}
+	if c.Metrics.Check() != nil {
+		return errors.New("config: metrics.listen must be host:port or :port, e.g. :9090")
 	}
 	if strings.Contains(c.ConfigSource, "://") && !strings.HasPrefix(c.ConfigSource, "https://") {
 		return errors.New("config: config_source must be a label or an https link")

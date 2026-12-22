@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"flag"
 	"log"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"gitlab.gutocarvalho.net/open/base/goweb/logkit"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/core"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/internal/healthcheck"
 	"gitlab.gutocarvalho.net/open/bolha/aprova/internal/relnotes"
@@ -50,28 +52,33 @@ func main() {
 		return
 	}
 	core.Version = strings.TrimSpace(versionFile) + "-" + build
+	logkit.Init("aprova", core.Version) // one JSON object per line from here on
 	core.Releases = relnotes.MustParse(changelog)
 	if *path == "" {
-		log.Fatal("set APROVA_CONFIG or -config")
+		logkit.Fatal(errors.New("set APROVA_CONFIG or -config"))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	// The database first: it keeps the last good copy of aprova.yaml (decision 0007).
 	file, err := core.OpenConfigFile(ctx, *path)
 	if err != nil {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
 	cfg := file.Config()
 	srv, err := core.New(ctx, cfg, core.Options{ConfigFile: file})
 	if err != nil {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
 	defer srv.Close()
 	srv.Run(ctx)
 	log.Printf("aprova %s listening on %s, modules %v", core.Version, cfg.Listen, cfg.Enabled())
-	hs := newHTTPServer(cfg.Listen, srv.Handler())
+	m := srv.Metrics()
+	if err := m.Start(ctx, cfg.Metrics.Listen); err != nil {
+		logkit.Fatal(err)
+	}
+	hs := newHTTPServer(cfg.Listen, m.HTTP(srv.Handler()))
 	if err := srv.Serve(ctx, hs); err != nil {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
 }
 

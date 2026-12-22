@@ -164,6 +164,8 @@ A change that weakens one of these is a bug, even if no test catches it yet.
     `TestFileOnly` (production's shape: its file and env build the config, a key left out takes its default),
     `TestFormerEnvRefused`, `TestEnvAliasRefused`, `TestFileErrorsNeverEchoValues`, `TestReload`, `TestLastGoodInDatabase`, and
     `TestExampleHasEveryKey` (a new key goes in `config.example.yaml`, and in `fileKeys` if it stands for a variable).
+    `metrics.listen` opens `/metrics` on its own port (goweb decision 0018), never on the panel's; labels hold routes
+    and check names, never a service, a person or a path (`TestMetrics`). `logkit.Init` makes the log JSON.
 14. **Names follow the template's decision 0004.** In the repository: `config.example.yaml` (copied to
     `config/aprova.yaml`), `panel.env.example` (the panel's secrets; aprova has no worker and no providers file, its
     sign-in instances are `sign_in:` in `aprova.yaml`), `.env.example` (the bundled compose's own variables), a compose

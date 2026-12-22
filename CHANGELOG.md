@@ -3,6 +3,15 @@
 All notable changes to aprova. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/aprova:<version>-<build>`.
 
+## 0.32.0 — 2026-12-22
+
+### Added
+- `/metrics` for Prometheus (requests by route, whether the database answers), on a port of its own:
+  `metrics.listen` in `aprova.yaml`, off when left out.
+
+### Changed
+- The log is one JSON object per line, plain text on a terminal.
+
 ## 0.31.0 — 2026-12-22
 
 ### Added

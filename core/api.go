@@ -346,7 +346,12 @@ func (s *Server) apiFailed(w http.ResponseWriter, err error) bool {
 
 // apiHealth: the standard health. database: aprova's PostgreSQL.
 func (s *Server) apiHealth(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	gapi.WriteHealth(w, s.health(r.Context()))
+}
+
+// health says whether the database answers, for the API and for /metrics.
+func (s *Server) health(ctx context.Context) gapi.Health {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	h := gapi.Health{App: "aprova", Version: Version, Checks: map[string]gapi.Check{}}
 	if err := s.db.pool.Ping(ctx); err != nil {
@@ -354,5 +359,5 @@ func (s *Server) apiHealth(w http.ResponseWriter, r *http.Request) {
 	} else {
 		h.Checks["database"] = gapi.Check{Status: gapi.StatusOK, At: gapi.Time(time.Now())}
 	}
-	gapi.WriteHealth(w, h)
+	return h
 }
