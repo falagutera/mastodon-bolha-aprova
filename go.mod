@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/emersion/go-imap v1.2.1
 	github.com/jackc/pgx/v5 v5.13.0
-	gitlab.gutocarvalho.net/open/base/goweb v0.36.0
+	gitlab.gutocarvalho.net/open/base/goweb v0.38.0
 	go.yaml.in/yaml/v4 v4.0.0
 )
 

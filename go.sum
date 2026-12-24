@@ -32,8 +32,8 @@ github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UV
 github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
-gitlab.gutocarvalho.net/open/base/goweb v0.36.0 h1:4/Oz9bqppY21LboU1FEf5tf6hfo/glEPKpjDJ0HYTKw=
-gitlab.gutocarvalho.net/open/base/goweb v0.36.0/go.mod h1:4QJe9mIBAsyj38ZX0f2d1gbXuOezDEoWicJiht/GBk0=
+gitlab.gutocarvalho.net/open/base/goweb v0.38.0 h1:aDq5s2WLhFkgIfNSDUfGBmUTPagBaRxa+MPmuv5PcSQ=
+gitlab.gutocarvalho.net/open/base/goweb v0.38.0/go.mod h1:4QJe9mIBAsyj38ZX0f2d1gbXuOezDEoWicJiht/GBk0=
 go.yaml.in/yaml/v4 v4.0.0 h1:/LG1pNO84Z4l603j/xMn69CcS5OYhMQ/f7l2LoQUGuw=
 go.yaml.in/yaml/v4 v4.0.0/go.mod h1:aZqd9kCMsGL7AuUv/m/PvWLdg5sjJsZ4oHDEnfPPfY0=
 golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=
